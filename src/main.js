@@ -25,6 +25,7 @@ import { Briefing } from './briefing.js';
 import { Finale } from './finale.js';
 import { DeathScreen } from './deathscreen.js';
 import { Multiplayer } from './mp/multiplayer.js';
+import { HideSeek } from './mp/hideseek.js';
 
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
@@ -127,6 +128,14 @@ addEventListener('keydown', (e) => {
   if (state !== 'play' || devcon?.open) return;
   keys[e.code] = true;
   if (e.repeat) return;
+  if (hs.active) {                                           // hide and seek: its own keys (src/mp/hideseek.js; 1-3 items)
+    if (e.code === 'KeyF') torchOn = !torchOn;
+    if (e.code === 'KeyV') retro.setEnabled(!retro.enabled);
+    if (e.code === 'KeyE') hs.interact();
+    if (e.code === 'Space' && hs.role === 'caught') hs.nextSpec();
+    if (e.code === 'KeyM' && story.have.laptop) { story.mapBig = !story.mapBig; story.render(); }
+    return;
+  }
   if (e.code === 'KeyR') { if (story.phase === 'finale') finale.reload(); else respawn(); }   // the finale: reload, no shortcut home
   if (e.code === 'KeyV') retro.setEnabled(!retro.enabled);
   if (e.code === 'KeyF') torchOn = !torchOn;                 // flashlight (fly/no-clip is console-only: `fly`)
@@ -142,7 +151,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyE') story.release(); });
 // items: click uses the selected one (right-click: eat food), the wheel picks another
-addEventListener('mousedown', (e) => { if (state === 'play' && controls.isLocked && !devcon?.open) story.use(e.button); });
+addEventListener('mousedown', (e) => { if (state === 'play' && controls.isLocked && !devcon?.open) { if (hs.active) { if (e.button === 0) hs.click(); } else story.use(e.button); } });
 addEventListener('mouseup', (e) => { if (e.button === 0) finale.trigger = false; });
 addEventListener('contextmenu', (e) => { if (state === 'play') e.preventDefault(); });
 addEventListener('wheel', (e) => { if (state === 'play' && controls.isLocked) story.cycle(Math.sign(e.deltaY)); }, { passive: true });
@@ -163,7 +172,7 @@ const menu = new Menu({
   howTo: () => briefing.show('view'),
   multiplayer: () => { if (ready) mp.open(); },
   resume: () => { audio.start(); controls.lock(); },
-  quit: () => { mp.leave(); story.quit(); finale.reset(); state = 'menu'; menu.open('title'); document.body.classList.add('inmenu'); flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); },
+  quit: () => { hs.reset(); mp.leave(); story.quit(); finale.reset(); state = 'menu'; menu.open('title'); document.body.classList.add('inmenu'); flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); },
   setRetro: (v) => retro.setEnabled(v), retro: () => retro.enabled,
   setSound: (v) => audio.setMuted(!v), sound: () => !audio.muted,
   saturation: () => saturation,
@@ -251,7 +260,7 @@ let charGrace = 8, charSpawnT = 0;      // delay before Mutty/Zoya arrive on the
 const doors = [];   // the model's entrance doors (auto-open): { pivot, open, dir, centre }
 const roomDoors = new Doors(scene);   // every generated doorway (E to open/close)
 const director = new Director({ scene, camera, player, getCollider: () => collider, roomDoors, flickers, audio });
-const manju = new Manju({ scene, camera, getCollider: () => collider, roomDoors, audio, flickers, onCatch: () => caught() });
+const manju = new Manju({ scene, camera, getCollider: () => collider, roomDoors, audio, flickers, onCatch: () => (hs.active ? hs.npcCaught('manju') : caught()) });
 const voices = new Voices(audio);
 const listener = () => ({ pos: camera.position, dir: camera.getWorldDirection(new THREE.Vector3()), feetY: feetPos().y });
 // CowShit Komynini: harmless, on the right-hand bed in room 15, scrolling reels; yells at you to close the door
@@ -267,7 +276,7 @@ const story = new Story({
 });
 const mutty = new Mutty({
   scene, camera, getCollider: () => collider, roomDoors, audio, flickers,
-  onBite: () => { voices.play('mutty_2', { getPos: () => mutty.pos }, { listener: listener(), gain: 1.5, ref: 4 }); return damagePlayer(1, 'mutty'); },
+  onBite: () => { voices.play('mutty_2', { getPos: () => mutty.pos }, { listener: listener(), gain: 1.5, ref: 4 }); if (hs.active) return hs.npcCaught('mutty'); return damagePlayer(1, 'mutty'); },
   getManju: () => manju,
   onInform: (feet) => reportToManju(feet, true),
 });
@@ -566,7 +575,7 @@ function startOver() {
 }
 const deadProfileEl = document.getElementById('deadprofile');
 document.getElementById('deadbook').addEventListener('click', () => book.open(killedBy || undefined));
-const quitToMenu = (keepRoom) => { if (keepRoom !== true) mp.leave(); story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
+const quitToMenu = (keepRoom) => { hs.reset(); if (keepRoom !== true) mp.leave(); story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
 // ---------------- multiplayer (src/mp/): lobby, rooms, the other players
 const mpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 let mpMode = null;                                       // 'friends' | 'hide' while a match runs
@@ -579,6 +588,8 @@ const mp = new Multiplayer({
   onDisconnect: () => { mpMode = null; quitToMenu(true); mp.lobby.show('home'); mp.lobby.err = 'Lost connection to the room.'; mp.lobby.render(); },
 });
 window.__mp = mp;                                        // for testing from the console
+const hs = new HideSeek({ mp, scene, camera, audio, story, retro, chars: () => ({ manju, mutty, zoya }), nav: () => nav, getCollider: () => collider, feet: feetPos, setTorch: (v) => { torchOn = v; } });
+window.__hs = hs;
 // hide and seek: no story; everyone starts in the main courtyard and the NPCs stay away until the rules say so
 function mpBegin() {
   if (mpMode !== 'hide') return;
@@ -586,6 +597,7 @@ function mpBegin() {
   manju.state = 'off'; manjuGrace = 1e9; mutty.reset(); zoya.reset(); charGrace = 1e9;
   const a = (mp.id * 2.399) % (Math.PI * 2);              // spread out round the middle of the courtyard
   teleportPlayer(-3.5 + Math.cos(a) * 3, 0.766, 9.6 + Math.sin(a) * 3, -3.5, 9.6);
+  hs.begin(mp.match);
 }
 document.getElementById('giveup').addEventListener('click', quitToMenu);
 const deathScreen = new DeathScreen({ el: deadEl, book, audio });
@@ -696,6 +708,7 @@ function wishDir() {
 
 function step(dt) {
   const dir = wishDir();
+  if (hs.frozen) dir.set(0, 0, 0);                 // hide and seek: counting, in an almirah, trapped, spectating
   if (flying) {
     inStudentRoom = false;                     // no-clip: never keep room immunity through walls
     camera.getWorldDirection(fwd);
@@ -707,7 +720,7 @@ function step(dt) {
   }
   crouching = !!(keys.ControlLeft || keys.ControlRight || keys.KeyC);
   sprinting = !!(keys.ShiftLeft || keys.ShiftRight) && !crouching && !exhausted && stamina > 0 && dir.lengthSq() > 0;
-  const speed = (crouching ? WALK * 0.45 : sprinting ? RUN : WALK) * cheat.speed;
+  const speed = (crouching ? WALK * 0.45 : sprinting ? RUN : WALK) * cheat.speed * hs.speedMul;
   if (onGround) vel.y = Math.min(vel.y, 0) ; // stick to floors / stairs
   vel.y += GRAVITY * dt;
   player.position.addScaledVector(vel, dt);
@@ -741,6 +754,7 @@ function step(dt) {
   const feetY = player.position.y - PLAYER.segment - PLAYER.radius;
   roomDoors.collide(player.position, feetY + 0.05, player.position.y + PLAYER.radius, PLAYER.radius);
 
+  hs.clamp(player.position);                        // the courtyard, while Mutty picks / the seekers count
   if (player.position.y < -30) respawn();
 }
 
@@ -842,7 +856,9 @@ function frame() {
     // Manju, Mutty and Zoya
     landNoiseT -= dt;
     const noise = !moving ? (landNoiseT > 0 ? 9 : 0) : crouching ? 0 : speed > 4.5 ? 12 : 4;
-    if (state === 'play' && wdt > 0 && !devcon?.open) {
+    if (hs.active) {                                      // hide and seek: no story; the host runs the NPCs for everyone
+      if ((state === 'play' || state === 'pause') && wdt > 0) { camera.getWorldDirection(camDir); hs.npcs(wdt, { feet: feetPos(), eyePos: camera.position, camDir, torchOn, torchI: torch.intensity, noise, crouch: crouching }); }
+    } else if (state === 'play' && wdt > 0 && !devcon?.open) {
       const fin = finale.active;                              // the finale drives everyone itself (src/finale.js)
       if (!fin && manju.state === 'off' && manju.ready && nav?.ready && manju.enabled) { manjuGrace -= wdt; if (manjuGrace <= 0) manju.spawnFar(feetPos()); }
       camera.getWorldDirection(camDir);
@@ -880,7 +896,9 @@ function frame() {
     }
     if (mp.inMatch) {                                     // multiplayer: send where you are, move everyone else (src/mp/)
       mpEuler.setFromQuaternion(camera.quaternion); const f = feetPos(), r2 = (v) => Math.round(v * 100) / 100;
-      mp.update(rawDt, { p: [r2(f.x), r2(f.y), r2(f.z)], yaw: r2(mpEuler.y + Math.PI), pi: r2(-mpEuler.x), sp: r2(state === 'play' ? speed : 0), cr: crouching ? 1 : 0, air: !onGround, tr: torchOn && !!torch.intensity, act: state === 'caught' ? 'caught' : '' });
+      const local = { p: [r2(f.x), r2(f.y), r2(f.z)], yaw: r2(mpEuler.y + Math.PI), pi: r2(-mpEuler.x), sp: r2(state === 'play' && !hs.frozen ? speed : 0), cr: crouching ? 1 : 0, air: !onGround, tr: torchOn && !!torch.intensity, act: state === 'caught' ? 'caught' : '' };
+      hs.decorate(local); mp.update(rawDt, local);
+      hs.update(rawDt, { feet: f });                   // may move the camera (almirah, under a bed, spectating)
     }
     if (state === 'caught') caughtUpdate(rawDt);
     const threat = (state === 'play' || state === 'caught') ? Math.max(manju.alert, mutty.alert) : 0;
@@ -889,7 +907,7 @@ function frame() {
     if (state !== 'play') audio.updateThreat(rawDt);          // audio.update only runs in play; keep the music fading out on the death screen, pause and menu
     retro.setChase(state === 'caught' ? 1 : threat);
     if (threat > 0.15 && director.fig) director.vanish(false);
-    if (state === 'play' && wdt > 0 && !devcon?.open && threat < 0.15 && !playerSafe() && !story.busy && !story.hidden && !finale.active) director.update(wdt, { moving, torchOn });   // no scares in room 15 / the intro
+    if (state === 'play' && wdt > 0 && !devcon?.open && threat < 0.15 && !playerSafe() && !story.busy && !story.hidden && !finale.active && !hs.active) director.update(wdt, { moving, torchOn });   // no scares in room 15 / the intro
     // fog follows you in and out of the building
     if ((pickFrame & 7) === 0) indoorK += ((director.indoors() ? 1 : 0) - indoorK) * 0.25;
     scene.fog.color.lerpColors(FOG_OUT, FOG_IN, indoorK); scene.background.copy(scene.fog.color);

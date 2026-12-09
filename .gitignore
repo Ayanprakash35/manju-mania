@@ -3,3 +3,4 @@ public/debug.glb
 .DS_Store
 dist/
 .vercel
+scores.local.json

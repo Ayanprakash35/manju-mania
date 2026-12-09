@@ -53,9 +53,10 @@ export class Peers {
       const cam = this.o.camera.position, col = this.o.getCollider?.();
       for (const p of this.list.values()) {
         const head = p.head(), d = head.distanceTo(cam);
+        const forced = !!this.forced?.has(p.id);            // hide and seek's highlight item: everyone, anywhere
         let show = p.root.visible && d < TAG_RANGE && !p.hideTag;
         if (show && col) { this.rc.set(cam, head.clone().sub(cam).normalize()); this.rc.far = d - 0.3; show = this.rc.intersectObject(col, false).length === 0; }
-        p.tagOk = show;
+        p.tagOk = show || forced; p.tag.classList.toggle('reveal', forced);
       }
     }
     const W = innerWidth, H = innerHeight, v = new THREE.Vector3();
@@ -126,7 +127,7 @@ class Peer {
 
 // ---------------------------------------------------------------------------------------------- placeholder body
 // A blocky student about 1.72 m tall: trackpants, a hoodie in their colour, skin head with hair, limbs on pivots that
-// swing with speed. Faces +Z, origin at the feet.
+// swing with speed. Actions: 'wave', 'caught', 'under' (lying under a bed), 'hide' (crouched). Faces +Z, origin at the feet.
 function makeBody(slot, colour) {
   const root = new THREE.Group(), lean = new THREE.Group(); root.add(lean);
   const M = (c) => new THREE.MeshLambertMaterial({ color: c });
@@ -181,7 +182,10 @@ function makeBody(slot, colour) {
       torso.rotation.x = crouchK * 0.35 + (run ? 0.18 : 0);
       head.rotation.x = THREE.MathUtils.clamp(st.pitch, -0.8, 0.8) - crouchK * 0.2;
       torchMat.color.setHex(st.torchOn ? 0xfff1c8 : 0x333333);
-      lean.rotation.x = st.action === 'caught' ? -1.3 : 0;
+      // caught: a lean back; under a bed: flat on the back, centred on the bed
+      const under = st.action === 'under';
+      lean.rotation.x = under ? -Math.PI / 2 : st.action === 'caught' ? -1.3 : 0;
+      lean.position.set(0, under ? 0.13 : 0, under ? 0.85 : 0);
     },
     dispose() { root.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } }); },
   };

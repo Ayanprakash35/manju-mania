@@ -5,7 +5,11 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
-import { Room } from '../server/room.js';
+import { Room, HIDE } from '../server/room.js';
+import { addScore, top } from '../server/scores.js';
+
+// HS_FAST=1: short hide and seek stages, for testing
+if (process.env.HS_FAST) Object.assign(HIDE, { pick: 20, hide: 8, seek: 90, end: 8 });
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const port = Number(process.argv[2] || process.env.PORT || 8080);
@@ -15,6 +19,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
   '.wav': 'audio/wav', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
 
 const server = http.createServer((req, res) => {
+  if (req.url.split('?')[0] === '/api/scores') return scores(req, res);       // the leaderboard (server/scores.js)
   let rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (rel.endsWith('/')) rel += 'index.html';
   const file = path.join(root, rel);
@@ -25,6 +30,21 @@ const server = http.createServer((req, res) => {
     fs.createReadStream(file).pipe(res);
   });
 });
+
+// leaderboard, kept in scores.local.json next to the game (not committed)
+const SCORES = path.join(root, 'scores.local.json');
+function scores(req, res) {
+  const json = (o, st = 200) => res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
+  let list = []; try { list = JSON.parse(fs.readFileSync(SCORES, 'utf8')); } catch {}
+  if (req.method === 'GET') return json({ top: top(list) });
+  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  let body = ''; req.on('data', (d) => { body += d; if (body.length > 4096) req.destroy(); });
+  req.on('end', () => {
+    let b; try { b = JSON.parse(body); } catch { return json({ error: 'json' }, 400); }
+    const r = addScore(list, b); if (r.error) return json(r, 400);
+    fs.writeFileSync(SCORES, JSON.stringify(r.list)); json({ rank: r.rank, best: r.best, top: top(r.list) });
+  });
+}
 
 const rooms = new Map();
 const wss = new WebSocketServer({ noServer: true });

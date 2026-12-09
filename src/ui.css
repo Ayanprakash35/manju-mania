@@ -382,3 +382,44 @@ body.inmenu #guide, body.inmenu #boss, body.inmenu #ammo, body.cut #guide, body.
 #peertags { position: fixed; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }
 #peertags .ptag { position: absolute; left: 0; top: 0; padding: 1px 8px 0 6px; font: 20px/1.1 var(--pix); color: var(--c); background: rgba(0,0,0,.6); border-left: 4px solid var(--c); white-space: nowrap; letter-spacing: .5px; }
 body.inmenu #peertags, body.inlobby #peertags { display: none; }
+/* hide and seek (src/mp/hideseek.js) */
+body.mphide #obj, body.mphide #bar, body.mphide #lives, body.mphide #hearts, body.mphide #deadlives { display: none !important; }
+#hshud { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 7; pointer-events: none; text-align: center; font-family: var(--pix); color: var(--bone, #efe9dc); text-shadow: 0 2px 0 #000; }
+#hshud .st { font-size: 18px; letter-spacing: 3px; opacity: .75; }
+#hshud .tm { font-size: 46px; line-height: 1; }
+#hshud.low .tm { color: #ff4a3a; animation: hsblink 1s steps(2) infinite; }
+#hshud .role { font-size: 18px; display: flex; gap: 10px; justify-content: center; align-items: center; }
+#hshud .r { font: inherit; padding: 0 6px; }
+#hshud .r.s { background: #b3201a; } #hshud .r.h { background: #1d5a2c; } #hshud .r.c { background: #444; }
+#hshud .left { opacity: .8; }
+@keyframes hsblink { 50% { opacity: .35; } }
+#hsinv { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: none; gap: 8px; z-index: 6; pointer-events: none; }
+body.mphide #hsinv { display: flex; }
+#hsinv .s { position: relative; width: 58px; height: 58px; background: rgba(6,8,10,.75); border: 2px solid var(--c); display: flex; align-items: center; justify-content: center; }
+#hsinv .s.e { border-color: rgba(239,233,220,.18); }
+#hsinv .s img { width: 40px; height: 40px; image-rendering: pixelated; }
+#hsinv .n { position: absolute; left: 3px; top: 0; font: 15px/1 var(--pix); color: #ccc; }
+#hsinv .nm { position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); font: 15px/1 var(--pix); color: var(--c); white-space: nowrap; }
+#hsmarks { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#hsmarks .mk { position: absolute; left: 0; top: 0; font: 22px/1 var(--pix); color: #fff; background: #c4231b; padding: 2px 7px; box-shadow: 0 0 12px #f00; }
+#hsblind { position: fixed; inset: 0; background: #000; z-index: 8; display: none; align-items: center; justify-content: center; text-align: center; font-family: var(--pix); color: #efe9dc; pointer-events: none; }
+body.mphide.hs-blind #hsblind { display: flex; }
+#hsblind h2 { font: 44px/1 var(--pix); letter-spacing: 4px; margin: 0; } #hsblind p { font-size: 22px; opacity: .7; } #hsblind .cd { font: 96px/1 var(--pix); color: #c4231b; }
+#hscup { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: none; background: linear-gradient(90deg, #000 0 45%, rgba(0,0,0,.55) 47%, transparent 49% 51%, rgba(0,0,0,.55) 53%, #000 55%); }   /* peeking through the gap between the doors */
+body.mphide.hs-cup #hscup { display: block; }
+#hscup span { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); font: 20px/1 var(--pix); color: #aaa; }
+#hsspec { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 6; pointer-events: none; display: none; text-align: center; font-family: var(--pix); color: #efe9dc; text-shadow: 0 2px 0 #000; }
+body.mphide.hs-spec #hsspec { display: block; }
+#hsspec .who { display: block; font-size: 26px; } #hsspec small { font-size: 16px; opacity: .7; }
+body.hs-invis canvas { filter: saturate(.3) hue-rotate(200deg); }
+#peertags .ptag.seeker { background: #b3201a; color: #fff; }
+#peertags .ptag.reveal { box-shadow: 0 0 10px 2px var(--c); }
+#hsend { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.72); font-family: var(--pix); color: #efe9dc; }
+#hsend[hidden] { display: none; }
+#hsend .box { background: #000; border: 3px solid #efe9dc; padding: 24px 36px; min-width: 420px; text-align: center; }
+#hsend h2 { font: 48px/1 var(--pix); letter-spacing: 3px; margin: 0 0 6px; }
+#hsend .w { color: #5ade6a; font-size: 26px; } #hsend .l { color: #ff5a4a; font-size: 26px; }
+#hsend ul { list-style: none; padding: 0; margin: 14px 0; text-align: left; font-size: 21px; }
+#hsend li { display: flex; justify-content: space-between; gap: 20px; border-bottom: 1px solid #333; padding: 3px 0; }
+#hsend .dim { opacity: .6; font-size: 17px; }
+#hshud[hidden] { display: none; }
