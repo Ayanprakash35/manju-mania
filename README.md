@@ -62,8 +62,10 @@ Both / Infected) and ready / start. When the host starts, everyone clicks in.
   GLBs from the character pipeline) will replace the placeholder through the same small body interface.
 - **Not done yet:** the shared story for Friends (synced NPCs, items, switches, lives); for now everyone plays their
   own story side by side and sees each other.
-- **Deploy** (once the domain is active on Cloudflare): `npx wrangler login` once, then `npm run deploy` (builds dist/
-  and deploys to manjumania.ayan15.xyz).
+- **Live:** https://manjumania.ayan15.xyz and https://manju-mania.prakashayan35.workers.dev (the same Worker; the
+  workers.dev address is for networks whose filter blocks new .xyz domains). Deploy: `npx wrangler login` once, then
+  `npm run deploy` (builds dist/ and deploys). Deploy from a clean checkout of a commit, so work in progress and untracked
+  models / photos never go online.
 
 ## The story (src/story.js)
 **New game:** a short context card (room 15, 9:52 PM, laptop submission closed at 9:30), then the cutscene: you're
