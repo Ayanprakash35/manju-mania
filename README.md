@@ -31,25 +31,37 @@ arrow at the top of the screen points the way: to the nearest stairs while you'r
 switch with its distance;
 3. the finale (src/finale.js), below.
 
-**The finale** (src/finale.js): the last light starts a **chase**. Mutty and Zoya leave, and Manju comes at once from
-somewhere behind you, always knowing where you are and getting faster (8.4 m/s at the start with the lights on, up to
-~13). Room 15, the cubicles and the dark don't stop him, and after 26 s he gets you regardless. The **capture** costs no
-life: his face, then black while he drags you outside (space skips), and you're dropped in the **main courtyard**.
-Floodlights clunk on, Komynini yells "bro. catch." from the window, and a **gun** appears in slot 6 (click to shoot,
-holding fires repeatedly, 12 rounds, R reloads). Then three **boss rounds**, each with a health bar at the top:
-**Mutty** (crawls, coils up as the tell, lunges, runs off every 5 hits), **Dr Zoya** (stays 8-13 m away, sidesteps,
-shouts slow purple orbs, three at once below half health, one slower orb at a time if you masked her earlier) and
-**Manju** (walks you down flicking embers; when his eyes flare he charges in a straight line for 2 hearts and a
-knockback; if he hits the edge of the courtyard he's stunned and shots do double damage; below half health three
-embers and double charges). You can't leave the courtyard during the fight. +2 hearts between rounds. Dying costs a
-life and restarts the round you're on, with a death card that gives tips for that boss; out of lives is EXPELLED.
-When all three are down the courtyard doors open and the arrow leads you **back to bed**: E next to your bed in room
-15 to sleep, then 6:30 AM, a few lines, THE END, back to menu. To add a boss, add an entry to `BOSSES` in
-src/finale.js (and an `ai_*` method if it fights differently).
+**The finale** (src/finale.js): the last light starts a **chase**. Mutty and Zoya leave, and Manju comes for you from
+18-30 m down the corridors on your floor (behind you if possible), always knowing where you are and getting faster
+(5.6 m/s at first with the lights on, a bit under your sprint; ~7.6 after 10 s, ~10 after 20 s, his run animation
+speeding up with him). Room 15, the cubicles and the dark don't stop him, and after 38 s he gets you regardless. The
+**capture** costs no life: his face, then black while he drags you outside (space skips), and you're dropped in the
+**main courtyard**. Floodlights clunk on, Komynini yells "bro. catch." from the window, and a **gun** appears in slot 6
+(click to shoot, holding fires repeatedly, 12 rounds, R reloads). The gun is held bottom right with your hand and
+hoodie sleeve: chunky hand-shaded boxes over tiny pixel textures (src/viewgun.js), with kick, walk sway and a reload dip.
+Then three **boss rounds**, each with a health bar at the top. They move the way they always do, with the animation
+speed matched to their real speed, a few bones posed by hand on top of the clips, and a flinch when you hit them:
+- **Mutty** crawls round you to a spot 5-9 m off, rears up with his head back and gargles (the tell), then spits **pan
+  masala** in an arc at where you're going; it splats red on the ground and the splat hurts to stand in for a while.
+  Three gobs at once below half health. Get within ~3 m and he coils and lunges instead.
+- **Dr Zoya** walks (facing where she's going) to a new spot 7-12 m away, turns to you and **tilts her head back** while
+  a whine rises and purple light gathers at her mouth, then snaps forward and a **sound wave** (three rings, wider the
+  further they go) rolls across the courtyard at you. Two in a row below half health; smaller and slower if you
+  masked her earlier.
+- **Manju** **runs** at you; at 5.5-13 m he stops, pulls his right arm back over his shoulder (the tell) and throws a
+  lit **cigar** in an arc, trailing smoke and bursting into embers where it lands (three below half health). When his
+  eyes flare he charges in a straight line for 2 hearts and a shove; if he hits the edge of the courtyard he's stunned
+  and shots do double damage. His eyes are dim except when he's about to charge.
+You can't leave the courtyard during the fight. +2 hearts between rounds. Dying costs a life and restarts the round
+you're on, with a death card that gives tips for that boss; out of lives is EXPELLED. When all three are down the
+courtyard doors open and the arrow leads you **back to bed**: E next to your bed in room 15 to sleep, then 6:30 AM, a
+few lines, THE END, back to menu. To add a boss, add an entry to `BOSSES` in src/finale.js (and an `ai_*` method if
+it fights differently).
 
 **Items** (1-5 to pick, click to use; each explains itself when you pick it up):
-- **Laptop**: the map, shown as a tablet you're holding (bottom left, tilted; FIND MY / MAP app with floor, clock and
-  battery): the floor you're on, north up with N/E/S/W on the edges, stairs (ST), toilets (WC), room 15 and the switches
+- **Laptop**: the map, shown as a tablet you're holding (bottom left: a cheap tablet in an orange rubber bumper with
+  stepped pixel corners, a strip of masking tape and a scanlined screen, like its hotbar icon; FIND MY / MAP app with
+  floor, clock and battery): the floor you're on, north up with N/E/S/W on the edges, stairs (ST), toilets (WC), room 15 and the switches
   during the lights objective. M or clicking it: the big map.
 - **Tablet**: the people on your floor as lettered dots (MA Manju, MU Mutty, ZO Zoya) and Find My circles round your
   missing stuff on that floor; a legend along the bottom. Only the floor you're on.
@@ -79,7 +91,9 @@ in red pen as you go, with the clues you've picked up written in blue pen. The g
 white frame and pixel type typed out with voice blips and the speaker's portrait, in the spirit of Undertale (dialogue,
 item pickups, Manju muttering). Character cards are the game's own bestiary in that voice: a portrait on a scanline
 screen, the name, threat pips, floors, sight and hearing, a one-line description, what it does and how to survive;
-the death screen shows the compact card of whoever got you. Pixel-art hotbar icons with a radial cooldown sweep. Fonts:
+the death screen comes in two pages: first whoever got you, full screen, their face dithered in blood red and creeping
+closer under TV static, with the picture tearing, a drone and a hiss and one line from them (src/deathscreen.js); a
+click or key turns to the second page with your lives, the compact card of whoever got you and Try again. Pixel-art hotbar icons with a radial cooldown sweep. Fonts:
 Patrick Hand (handwriting), VT323 (pixel), Special Elite (the printed notice).
 
 **Finding your stuff (clues):** CowShit Komynini (E, in room 15) saw where everything went: one clue per visit, the
@@ -126,6 +140,9 @@ The hostel guard (`public/models/manju.glb`, built by `tools/manju.py` from the 
 - **Senses:** sees in a ~120° cone (walls and closed doors block it); spots you from ~22 m with your torch on,
   ~8 m with it off; the torch in his face alerts him at once. Hears running (~12 m), walking (~4 m) and landings;
   crouching (Ctrl or C) is silent.
+- **Every light you turn on makes him worse:** he sees further (up to 1.8x), makes up his mind it's you up to twice as
+  fast, hears you from further away (up to 1.7x), runs faster, searches a wider area round where he lost you (10 m up
+  to 22 m, with more stops), and when he wanders he drifts toward wherever you are (up to 60% of the time).
 - **Stare, then chase:** stops, turns and stares (eyes flare) for ~1.5 s, then runs at 4.6 m/s. Sprinting (6.5 m/s)
   outruns him, but stamina lasts ~6 s. He opens doors in his way and bangs on the door before bursting into a room
   you're hiding in. Loses you after ~6 s unseen, searches the spot, then goes back to roaming.
@@ -253,6 +270,9 @@ scene plays slow camera shots cut with glitch tears, with the torch cutting in a
   thins with height and rolls slowly in patches (outdoors only). The sky fades from near-black overhead into the
   fog colour at the horizon, with a faint moon glow, so distant buildings melt into it. Indoors the haze goes to
   near-black, so the far end of a corridor is just gone. The weak, yellowed torch (F) shows as a beam in the haze.
+- The longer the torch is off, the darker it gets: over ~7 s the fill light, sky and moon sink to a quarter and the
+  post pass crushes the shadows and tightens the vignette, until only lit places are left. It comes back within a
+  second of switching the torch on.
 - Walking motion: the head dips as each foot lands and rises mid-stride, sways and rolls slightly with each step
   (bigger and quicker when running), footsteps land on the dips, a knee-bend on landing from a fall,
   slow breathing when standing still, and the torch beam lags behind quick turns.

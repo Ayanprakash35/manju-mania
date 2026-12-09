@@ -23,6 +23,7 @@ import { Story, floorOf } from './story.js';
 import { Book } from './book.js';
 import { Briefing } from './briefing.js';
 import { Finale } from './finale.js';
+import { DeathScreen } from './deathscreen.js';
 
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
@@ -64,7 +65,7 @@ let indoorK = 0;
 const camera = new THREE.PerspectiveCamera(60,innerWidth / innerHeight, 0.1, 600);
 const retro = setupRetro(renderer, scene, camera);   // Baldi-style pixel / analog look (V toggles)
 
-scene.add(new THREE.HemisphereLight(0x2a3444, 0x080808, 0.2));
+const skyFill = new THREE.HemisphereLight(0x2a3444, 0x080808, 0.2); scene.add(skyFill);
 const moon = new THREE.DirectionalLight(0x7088bb, 0.22);      // cold moonlight, no shadows
 moon.position.set(30, 40, -20);
 scene.add(moon);
@@ -76,7 +77,7 @@ torch.position.set(0.1, -0.1, 0.05);
 const torchTarget = new THREE.Object3D(); torchTarget.position.set(0.1, -0.02, -6);
 camera.add(torch, torchTarget); torch.target = torchTarget;
 const beam = torchBeam(7, 3.8); beam.position.copy(torch.position); camera.add(beam);   // the beam shows in the haze
-let torchOn = true, torchFlicker = 0;
+let torchOn = true, torchFlicker = 0, darkK = 0;   // darkK: how long the torch has been off (0..1 over ~7 s)
 
 // a few corridor lights that flicker; some are dead (12 lights, 4 per floor)
 // corridor lights: 6 per floor, each worked by a wall switch (src/story.js creates them once the building is loaded;
@@ -536,6 +537,7 @@ function caughtUpdate(dt) {
     if (killedBy) book.discover(killedBy, true);
     deadProfileEl.innerHTML = card; deadProfileEl.hidden = !card;
     deadEl.hidden = false; document.body.classList.add('inmenu');
+    deathScreen.show(killedBy, over ? 'EXPELLED' : 'CONFISCATED', over);       // page one: their face (src/deathscreen.js)
     if (controls.isLocked) controls.unlock();
   }
 }
@@ -564,7 +566,8 @@ const deadProfileEl = document.getElementById('deadprofile');
 document.getElementById('deadbook').addEventListener('click', () => book.open(killedBy || undefined));
 const quitToMenu = () => { story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
 document.getElementById('giveup').addEventListener('click', quitToMenu);
-addEventListener('keydown', (e) => { if (!deadEl.hidden && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); tryAgain(); } });
+const deathScreen = new DeathScreen({ el: deadEl, book, audio });
+addEventListener('keydown', (e) => { if (!deadEl.hidden && deathScreen.page1) { e.preventDefault(); deathScreen.next(); return; } if (!deadEl.hidden && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); tryAgain(); } });
 const doorsLoaded = roomDoors.load('./public/doors.json').catch((e) => console.warn('doors.json', e));
 
 new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('./public/building.glb?v=' + Date.now(), async (gltf) => {
@@ -786,6 +789,10 @@ function frame() {
     if (torchFlicker < -8 && Math.random() < wdt * 0.15) torchFlicker = 0.35;
     const tp = cheat.torchPower;
     torch.intensity = torchOn && !(director.torchOut > 0) ? (torchFlicker > 0 && wdt > 0 ? (Math.random() < 0.5 ? tp * 0.07 : tp * 0.6) : tp) : 0;
+    // the longer the torch is off, the darker it gets: your eyes don't adjust, the fill, sky and moon sink to a quarter
+    const dark = state === 'play' && !torch.intensity;
+    if (wdt > 0 || state !== 'play') darkK = Math.max(0, Math.min(1, darkK + (dark ? wdt / 7 : -Math.max(wdt, dt) / 0.6)));
+    if (!cheat.bright) { const k = 1 - 0.75 * darkK * (2 - darkK); retro.fill.intensity = 0.07 * k; skyFill.intensity = 0.2 * k; moon.intensity = 0.22 * k; retro.setDark?.(darkK); }
     // corridor lights: flicker, buzz louder near a live one
     let nearLight = 0;
     for (const f of flickers) {

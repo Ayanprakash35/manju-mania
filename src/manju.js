@@ -172,12 +172,12 @@ export class Manju {
   setState(s) {
     this.state = s; this.timer = 0; this.hurry = false;
     if (s === 'idle') { this.play('Idle'); this.timer = rnd(8, 16); }                 // one or two full drags (the loop is 8 s)
-    if (s === 'roam') { this.smokeBreak = rnd(14, 28); this.play('Walk'); const g = this.randomGoal(); if (g < 0 || !this.goTo(g)) this.path = []; }
+    if (s === 'roam') { this.smokeBreak = rnd(14, 28); this.play('Walk'); const hunt = this.feetHint && Math.random() < 0.6 * (this.lit || 0); const g = hunt ? this.randomGoal(this.feetHint, 20 - 8 * this.lit) : this.randomGoal(); if (g < 0 || !this.goTo(g)) this.path = []; }
     if (s === 'investigate') { this.play('Walk'); this.goTo(this.lastKnown); }
     if (s === 'lured') { this.play('Walk'); if (!this.goTo(this.lurePos)) this.path = []; }
     if (s === 'stare') { this.play('Stare', 0.15); this.timer = 1.5; this.path = []; this.audio.stareSting?.(); }
     if (s === 'chase') { this.play('Chase', 0.15); this.repathT = 0; this.lostT = 0; }
-    if (s === 'search') { this.play('Idle'); this.timer = rnd(3.5, 5); this.searchStops = 3; this.path = []; }
+    if (s === 'search') { this.play('Idle'); this.timer = rnd(3.5, 5); this.searchStops = 3 + Math.round(3 * (this.lit || 0)); this.path = []; }
   }
 
   // ------------------------------------------------------------------ per frame
@@ -186,6 +186,7 @@ export class Manju {
     if (this.state === 'cutscene') return;                 // the intro drives him (src/story.js)
     if (!this.ready || !this.nav?.ready || this.state === 'off' || !this.enabled) { if (this.root) this.root.visible = false; return; }
     this.lit = ctx.lit || 0;                               // corridor lights on (0..1): he sees further and runs faster
+    this.feetHint = ctx.feet;                              // with the lights on his wandering drifts toward you
     const P = ctx.feet;
     // ---------- senses (10 Hz)
     this.senseT -= dt;
@@ -231,7 +232,7 @@ export class Manju {
           this.timer -= dt;
           this.yaw += Math.sin(performance.now() * 0.0011) * dt * 1.4;          // looking round
           if (this.timer <= 0) {
-            if (this.searchStops-- > 0) { const g = this.randomGoal(this.lastKnown, 10); this.play('Walk'); if (g < 0 || !this.goTo(g)) this.path = []; this.timer = rnd(2, 3.5); }
+            if (this.searchStops-- > 0) { const g = this.randomGoal(this.lastKnown, 10 + 12 * this.lit); this.play('Walk'); if (g < 0 || !this.goTo(g)) this.path = []; this.timer = rnd(2, 3.5); }
             else this.setState('roam');
           } else if (this.cur !== this.actions.Idle) this.play('Idle');
         }
@@ -244,7 +245,7 @@ export class Manju {
     if (this.path.length && sp > 0 && this.state !== 'stare') this.follow(dt, sp, ctx);
     // ---------- animation speed, footsteps
     if (this.cur === this.actions.Walk) this.cur.timeScale = sp / 1.25;
-    if (this.cur === this.actions.Chase) this.cur.timeScale = 1;
+    if (this.cur === this.actions.Chase) this.cur.timeScale = Math.min(2.2, Math.max(1, sp / SPEED.chase));   // faster legs when he's faster
     this.mixer.update(dt);
     this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;
     if (this.ember && this.state === 'chase') this.ember.scale.setScalar(0.6);
@@ -274,14 +275,15 @@ export class Manju {
       if (toHim.dot(ctx.camDir) > 0.96 && !this.hitWall(P, this.chest(), this.closedDoorMeshes())) { blinded = true; this.seeing = true; }
     }
     if (this.state === 'lured' && d > 3) this.seeing = false;          // busy with the music
-    if (this.seeing) this.awareness += dt * (blinded ? 6 : 1.1 + (1 - d / range) * 2.8);
+    // each light that's on makes him quicker to be sure it's you (up to twice as quick with all of them)
+    if (this.seeing) this.awareness += dt * (blinded ? 6 : (1.1 + (1 - d / range) * 2.8) * (1 + (ctx.lit || 0)));
     else this.awareness = Math.max(0, this.awareness - dt * 0.35);
     const calm = this.state === 'roam' || this.state === 'idle' || this.state === 'investigate' || this.state === 'search' || this.state === 'lured';
     if (calm && this.awareness >= 1) { this.awareness = 1; this.lastKnown.copy(ctx.feet); this.setState('stare'); return; }
     // hearing: running / landing nearby makes him come and look
     if (calm && this.state !== 'investigate' && this.state !== 'lured' && ctx.noise > 0) {
       const hd = Math.hypot(ctx.feet.x - this.pos.x, ctx.feet.z - this.pos.z) + Math.abs(ctx.feet.y - this.pos.y) * 3;
-      if (hd < ctx.noise) { this.lastKnown.copy(ctx.feet); this.awareness = Math.max(this.awareness, 0.35); this.setState('investigate'); }
+      if (hd < ctx.noise * (1 + 0.7 * (ctx.lit || 0))) { this.lastKnown.copy(ctx.feet); this.awareness = Math.max(this.awareness, 0.35); this.setState('investigate'); }
     }
   }
 
