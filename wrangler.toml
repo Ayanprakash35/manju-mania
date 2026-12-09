@@ -3,6 +3,8 @@ name = "manju-mania"
 main = "server/worker.js"
 compatibility_date = "2025-09-01"
 routes = [{ pattern = "manjumania.ayan15.xyz", custom_domain = true }]
+workers_dev = false          # only the custom domain, no *.workers.dev address
+preview_urls = false
 
 [assets]
 directory = "./dist"

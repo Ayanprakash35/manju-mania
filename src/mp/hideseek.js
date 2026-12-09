@@ -277,13 +277,16 @@ export class HideSeek {
     if (this.under) { const b = this.under; cam.position.copy(b.c).setY(b.c.y + 0.2); cam.lookAt(cam.position.clone().add(b.out)); return; }
     if (this.role === 'caught') {
       const p = this.mp.peers.get(this.spec);
-      if (!p || !p.root.visible) { if (!this._specT || performance.now() - this._specT > 1000) { this._specT = performance.now(); this.nextSpec(); } }
+      if (!p || this.caught.has(p.id)) { if (!this._specT || performance.now() - this._specT > 1000) { this._specT = performance.now(); this.nextSpec(); } }
       if (p) {
         const f = V(Math.sin(p.yaw), 0, Math.cos(p.yaw)), head = p.head();
         const want = head.clone().addScaledVector(f, -2.4).setY(head.y + 0.5);
         const col = this.o.getCollider?.();
         if (col) { const rc = this._src ||= new THREE.Raycaster(); rc.firstHitOnly = true; const d = want.clone().sub(head); const L = d.length(); rc.set(head, d.normalize()); rc.far = L; const h = rc.intersectObject(col, false)[0]; if (h) want.copy(head).addScaledVector(d, Math.max(0.3, h.distance - 0.25)); }
-        cam.position.lerp(want, 0.25); cam.lookAt(head);
+        // main.js puts the camera back on your own body every frame, so the follow camera keeps its own position
+        if (!this.specPos || this.specFor !== p.id || this.specPos.distanceTo(want) > 12) { this.specPos = want.clone(); this.specFor = p.id; }
+        else this.specPos.lerp(want, 0.2);
+        cam.position.copy(this.specPos); cam.lookAt(head);
       }
       const w = document.querySelector('#hsspec .who'); if (w) w.textContent = p ? `watching ${p.name}${this.seekers.has(p.id) ? ' (seeker)' : ''}` : 'nobody to watch';
     }
@@ -463,7 +466,8 @@ export class HideSeek {
     }
   }
   nextSpec() {
-    const ids = [...this.mp.peers.list.values()].filter((p) => p.root.visible).map((p) => p.id);
+    // anyone still in the game (hiders in an almirah / under a bed / invisible too, and the seekers), not other spectators
+    const ids = [...this.mp.peers.list.values()].filter((p) => p.buf.length && !this.caught.has(p.id)).map((p) => p.id);
     if (!ids.length) { this.spec = null; return; }
     const i = ids.indexOf(this.spec); this.spec = ids[(i + 1) % ids.length];
   }

@@ -133,7 +133,7 @@ addEventListener('keydown', (e) => {
   if (hs.active) {                                           // hide and seek: its own keys (src/mp/hideseek.js; 1-3 items)
     if (e.code === 'KeyF') torchOn = !torchOn;
     if (e.code === 'KeyV') retro.setEnabled(!retro.enabled);
-    if (e.code === 'KeyE') hs.interact();
+    if (e.code === 'KeyE' && !hs.interact()) { const d = roomDoors.pick(camera); if (d) toggleDoor(d); }   // almirah / bed, else a door
     if (e.code === 'Space' && hs.role === 'caught') hs.nextSpec();
     if (e.code === 'KeyM' && story.have.laptop) { story.mapBig = !story.mapBig; story.render(); }
     return;
@@ -146,7 +146,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') {
     if (finale.interact(feetPos())) return;                    // your bed, at the very end
     if (story.interact()) return;                             // items, food, light switches
-    const d = roomDoors.pick(camera); if (d) { if (roomDoors.toggle(d, player.position)) audio.door(); else audio.rattle(); }
+    const d = roomDoors.pick(camera); if (d) toggleDoor(d);
   }
   if (/^Digit[1-6]$/.test(e.code)) story.select(+e.code.slice(5) - 1);
   if (e.code === 'KeyM' && story.have.laptop) { story.mapBig = !story.mapBig; story.render(); }
@@ -599,6 +599,18 @@ const mp = new Multiplayer({
 window.__mp = mp;                                        // for testing from the console
 const hs = new HideSeek({ mp, scene, camera, audio, story, retro, chars: () => ({ manju, mutty, zoya }), nav: () => nav, getCollider: () => collider, feet: feetPos, setTorch: (v) => { torchOn = v; } });
 window.__hs = hs;
+// doors: yours open for everyone in the room, theirs for you
+function toggleDoor(d) {
+  if (!roomDoors.toggle(d, player.position)) { audio.rattle(); return; }
+  audio.door();
+  if (mp.inMatch) mp.net.send({ t: 'ev', k: 'door', i: roomDoors.list.indexOf(d), o: d.target, f: [Math.round(player.position.x * 10) / 10, Math.round(player.position.z * 10) / 10] });
+}
+mp.net.on('ev', (m) => {
+  if (m.k !== 'door' || !mp.inMatch) return;
+  const d = roomDoors.list[m.i]; if (!d || d.target === m.o) return;
+  roomDoors.toggle(d, { x: m.f?.[0] ?? d.r.x, z: m.f?.[1] ?? d.r.z });
+  if (Math.hypot(d.r.x - player.position.x, d.r.z - player.position.z) < 14 && Math.abs(d.r.y - player.position.y) < 2.5) audio.door();
+});
 const run = new Run(); window.__run = run;
 // hide and seek: no story; everyone starts in the main courtyard and the NPCs stay away until the rules say so
 function mpBegin() {
