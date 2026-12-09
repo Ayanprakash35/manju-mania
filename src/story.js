@@ -28,7 +28,8 @@ export const ITEMS = [
   { id: 'mask', name: 'Face mask', icon: '😷', desc: 'Select it (4), get close to Zoya and click on her. Once it\'s on she can\'t call Manju or shout ever again.' },
 ];
 const FOOD = { id: 'food', name: 'Food', icon: '🍫', desc: 'Select it (5). Click to throw it: Mutty stops to eat it for 3 minutes. Right-click to eat it yourself (+1 heart).' };
-const SLOTS = [...ITEMS, FOOD];
+const GUN = { id: 'gun', name: 'Gun', icon: '', desc: 'Komynini threw it down from the window. Click to shoot, R to reload.' };
+const SLOTS = [...ITEMS, FOOD, GUN];        // the gun (slot 6) only exists in the courtyard fight (src/finale.js)
 const CD = { music: 90, mask: 0, food: 15 };
 const SEARCH_R = 10;                       // tablet: radius of the circle round each missing item (m)
 const MUSIC_TIME = 25, MUTTY_EAT = 180, STALL_LIMIT = 10;
@@ -73,7 +74,7 @@ export class Story {
   reset(full = true) {
     if (full) {
       this.phase = 'menu';
-      this.have = { laptop: false, tablet: false, music: false, mask: false };
+      this.have = { laptop: false, tablet: false, music: false, mask: false, gun: false };
       this.food = 0; this.sel = -1;
       this.cd = { music: 0, mask: 0, food: 0 };
       for (const s of this.switches) this.setSwitch(s, false);
@@ -90,10 +91,10 @@ export class Story {
   }
   get lit() { return this.switches.length ? this.switches.filter((s) => s.on).length / this.switches.length : 0; }
   get cutscene() { return !!this.cut; }
-  get busy() { return this.phase === 'intro'; }         // context card + cutscene: no walking, no AI
+  get busy() { return this.phase === 'intro' || !!this.finale?.busy; }   // context card, cutscenes: no walking, no AI
   get found() { return ITEMS.filter((i) => this.have[i.id]).length; }
   get zoyaMuted() { return !!this.zoyaMasked; }
-  get playing() { return this.phase === 'items' || this.phase === 'lights' || this.phase === 'done'; }
+  get playing() { return this.phase === 'items' || this.phase === 'lights' || this.phase === 'finale'; }
 
   // called once the building and doors are loaded (raycasts need the collider)
   setup(flickers) {
@@ -388,7 +389,7 @@ export class Story {
     K?.play?.('Glance');
     const opts = { blip: 210, speed: 34, face: 'komynini' }, who = 'COWSHIT KOMYNINI';
     const missing = ITEMS.filter((i) => !this.have[i.id]);
-    if (!missing.length) { this.dialogSeq(['you got it all back?', 'nice. now the lights, i guess.', 'and _close the door._'], who, opts); this.komyCd = 8; return; }
+    if (!missing.length) { this.dialogSeq(['you got it all back?', 'nice. now the lights.', 'the switches only work on the *ground floor.*  six of them, in the corridors.', 'yellow squares on your map. press E and stand there till it clicks.', 'and _close the door._'], who, opts); this.komyCd = 8; return; }
     const pick = this.found === 0 ? 'tablet' : (missing.find((i) => !this.notes[i.id]) || missing[0]).id;
     const w = this.where(pick), name = ITEMS.find((i) => i.id === pick).name.toLowerCase();
     if (!w) return;
@@ -541,7 +542,7 @@ export class Story {
     if (L.kind === 'food' || L.kind === 'thrownFood') return this.food >= 3 ? 'my pockets are full of food' : K('E', 'take it');
     if (L.kind === 'switch') {
       if (L.sw.on) return 'it\'s on';
-      if (this.phase !== 'lights' && this.phase !== 'done') return 'no power yet.  get all your stuff back first (notepad, top right).';
+      if (this.phase !== 'lights') return 'no power yet.  get all your stuff back first (notepad, top right).';
       if (this.hold?.sw === L.sw) return `switching on…  stay here<span class="bar"><i style="width:${Math.min(100, this.hold.t / this.holdNeed() * 100).toFixed(0)}%"></i></span>`;
       return K('E', `lights on: ${L.sw.name}, every floor`);
     }
@@ -563,7 +564,7 @@ export class Story {
       return true;
     }
     if (L.kind === 'thrownFood') { if (this.food < 3) { this.food++; this.scene.remove(L.t.mesh); this.thrown = this.thrown.filter((t) => t !== L.t); this.render(); } return true; }
-    if (L.kind === 'switch') { if (!L.sw.on && (this.phase === 'lights' || this.phase === 'done')) this.hold = { sw: L.sw, t: 0 }; else this.audio.tick?.(); return true; }
+    if (L.kind === 'switch') { if (!L.sw.on && this.phase === 'lights') this.hold = { sw: L.sw, t: 0 }; else this.audio.tick?.(); return true; }
     return false;
   }
   release() { /* switches don't need E held down */ }
@@ -579,12 +580,16 @@ export class Story {
     if (this.found === 1 && this.phase === 'items') setTimeout(() => this.banner('ONE BACK', 'three to go', 'cowshit (room 15) knows more now.  and manju mutters where he dumped things, if you get close without him seeing you.'), 5600);
     if (ITEMS.every((i) => this.have[i.id]) && this.phase === 'items') {
       this.phase = 'lights';
-      setTimeout(() => this.banner('NEW OBJECTIVE', 'turn every corridor light on', 'six switches, all on the ground floor.  each one lights its corridor on every floor.  they won\'t like it.'), 5600);
+      setTimeout(() => {
+        this.banner('ALL FOUR BACK', 'now go down to the ground floor', 'the light switches only work down there.  six of them, in the corridors.');
+        setTimeout(() => this.toast('follow the arrow at the top', 'switches are the yellow squares on your map.  E, then stay till it clicks.'), 5200);
+      }, 5600);
     }
     this.render();
   }
 
   ownsSlot(i) { const s = SLOTS[i]; return !!s && (s.id === 'food' ? this.food > 0 : this.have[s.id]); }
+  giveGun() { this.have.gun = true; this.sel = SLOTS.findIndex((x) => x.id === 'gun'); this.render(); }
   select(i) { const s = SLOTS[i]; if (!s) return; if (s.id === 'food' ? this.food > 0 : this.have[s.id]) { this.sel = i; this.render(); } }
   cycle(dir) { for (let k = 1; k <= SLOTS.length; k++) { const i = (this.sel + dir * k + SLOTS.length * 2) % SLOTS.length; const s = SLOTS[i]; if (s.id === 'food' ? this.food > 0 : this.have[s.id]) { this.sel = i; this.render(); return; } } }
 
@@ -599,6 +604,7 @@ export class Story {
       this.food--; this.cd.food = CD.food; this.throwThing('food'); this.render(); return;
     }
     if (button !== 0) return;
+    if (s.id === 'gun') { if (this.finale) { this.finale.trigger = true; this.finale.fire(); } return; }
     if (s.id === 'music') { if (this.cd.music > 0) return this.toast('Music player recharging', `${Math.ceil(this.cd.music)} s`); this.cd.music = CD.music; this.throwThing('music'); this.render(); return; }
     if (s.id === 'mask') {
       if (this.zoyaMasked) return this.toast('She\'s already masked', 'Zoya can\'t call anyone any more.');
@@ -734,7 +740,7 @@ export class Story {
           this.toast(`lights on  ${this.switches.filter((x) => x.on).length}/${this.switches.length}`, `${sw.name}, every floor`);
           this.noise = 16;                                               // the clunk carries
           this.alarm(sw.pos, 18 + 10 * this.lit);                         // and they come to see who turned the lights on
-          if (this.switches.every((x) => x.on)) { this.phase = 'done'; this.banner('ALL THE LIGHTS ARE ON', 'something is waiting', 'the finale comes later'); }
+          if (this.switches.every((x) => x.on)) { this.phase = 'finale'; this.hold = null; this.finale?.startChase(); }
           this.render();
         }
       }
@@ -742,6 +748,8 @@ export class Story {
     this.updateStall(dt, ctx);
     this.mapT = (this.mapT || 0) - dt;
     if (this.mapT <= 0) { this.mapT = 1 / 12; this.drawMap(ctx); }
+    this.objT = (this.objT || 0) - dt;
+    if (this.objT <= 0) { this.objT = 0.25; this.renderObjectives(); }        // "go down to the ground floor", the fight's progress
     if (this.hold) this.renderBar();
   }
 
@@ -873,7 +881,8 @@ export class Story {
     if (!this.playing) { this.objEl.innerHTML = ''; this._objKey = ''; return; }
     const got = ITEMS.filter((i) => this.have[i.id]).length, on = this.switches.filter((s) => s.on).length, tot = this.switches.length;
     const itemsDone = got === ITEMS.length, lightsDone = tot > 0 && on === tot;
-    const key = `${got}|${on}|${this.phase}|${this.askedKomy}|${Object.values(this.notes || {}).map((n) => n.text).join(';')}`; if (key === this._objKey) return;
+    const F = this.finale; this.downstairs = this.phase !== 'lights' || floorOf(this.camera.position.y - 1.4) === 0;
+    const key = `${got}|${on}|${this.phase}|${this.askedKomy}|${this.downstairs}|${F?.phase}|${F?.bosses?.filter((b) => b.down).length}|${Object.values(this.notes || {}).map((n) => n.text).join(';')}`; if (key === this._objKey) return;
     const bump = this._objKey && this._objKey !== key; this._objKey = key;
     const it = (done, lbl, extra = '') => `<div class="item${done ? ' done' : ''}"><span class="box"></span><span class="lbl">${lbl}</span>${extra}</div>`;
     const names = { laptop: 'laptop', tablet: 'tablet', music: 'music player', mask: 'face mask' };
@@ -896,8 +905,19 @@ export class Story {
     }
     if (itemsDone) {
       h += it(lightsDone, 'turn every corridor light on', lightsDone ? '' : `<span class="count">${on}/${tot}</span>`);
-      if (!lightsDone) h += '<div class="sub">' + this.switches.map((s) => it(s.on, s.name)).join('') + '</div><div class="tip">switches: ground floor, on the map. E once, stay till it clicks</div>';
-      h += lightsDone ? '<div class="item"><span class="box"></span><span class="lbl">???</span></div>' : '<div class="later">then… ?</div>';
+      if (!lightsDone) h += '<div class="sub">' + it(this.downstairs, 'go down to the ground floor') + this.switches.map((s) => it(s.on, s.name)).join('') + '</div><div class="tip">switches only work on the ground floor. yellow squares on the map. E once, stay till it clicks</div>';
+      const F = this.finale, fp = F?.phase;
+      if (!lightsDone) h += '<div class="later">then… ?</div>';
+      else {
+        const caught = fp && fp !== 'chase';
+        h += it(caught, 'run', fp === 'chase' ? '<span class="count">!!</span>' : '');
+        if (caught) {
+          const won = fp === 'won' || fp === 'sleep';
+          h += it(won, 'win the courtyard fight', F.bosses && !won ? `<span class="count">${F.bosses.filter((b) => b.down).length}/${F.bosses.length}</span>` : '');
+          if (!won && F.bosses) h += '<div class="sub">' + F.bosses.map((b) => it(b.down, b.def.name.toLowerCase())).join('') + '</div>';
+          if (won) h += it(fp === 'sleep', 'go back to bed (room 15)');
+        }
+      }
     } else h += '<div class="later locked">then… ?</div>';
     this.objEl.innerHTML = h + '</div>';
     if (bump) this.objEl.querySelector('.page').classList.add('bump');
@@ -906,12 +926,13 @@ export class Story {
     if (!this.barEl) return;
     if (!this.playing) { this.barEl.innerHTML = ''; this.barLabel.innerHTML = ''; this.tabEl.hidden = true; return; }
     this.barEl.innerHTML = SLOTS.map((s, i) => {
+      if (s.id === 'gun' && !this.have.gun) return '';
       const owned = s.id === 'food' ? this.food > 0 : this.have[s.id];
       const cd = this.cd[s.id] || 0, frac = cd > 0 ? cd / CD[s.id] : 0;
       return `<div class="s${i === this.sel ? ' sel' : ''}${owned ? '' : ' off'}${s.id === 'mask' && this.zoyaMasked ? ' used' : ''}"><span class="n">${i + 1}</span><img alt="" src="${icon(s.id)}">${s.id === 'food' && this.food ? `<span class="q">×${this.food}</span>` : ''}${frac > 0 ? `<div class="cd" style="background:conic-gradient(rgba(0,0,0,.72) ${(frac * 360).toFixed(0)}deg, transparent 0)"></div><div class="cdt">${Math.ceil(cd)}</div>` : ''}</div>`;
     }).join('');
     const s = SLOTS[this.sel];
-    const tips = { laptop: '<span class="k">[M]</span> big map', tablet: 'everyone, on the map', music: '<span class="k">[click]</span> throw it', mask: this.zoyaMasked ? 'on Zoya, for good' : '<span class="k">[click]</span> on Zoya', food: '<span class="k">[click]</span> throw to Mutty   <span class="k">[right-click]</span> eat' };
+    const tips = { laptop: '<span class="k">[M]</span> big map', tablet: 'everyone, on the map', music: '<span class="k">[click]</span> throw it', mask: this.zoyaMasked ? 'on Zoya, for good' : '<span class="k">[click]</span> on Zoya', food: '<span class="k">[click]</span> throw to Mutty   <span class="k">[right-click]</span> eat', gun: '<span class="k">[click]</span> shoot   <span class="k">[R]</span> reload' };
     this.barLabel.innerHTML = s && (s.id === 'food' ? this.food > 0 : this.have[s.id]) ? `${SLOTS[this.sel].name.toLowerCase()}  ·  ${tips[s.id]}` : '';
     this.tabEl.hidden = !(this.have.laptop || this.have.tablet);
     this.tabEl.classList.toggle('big', this.mapBig);

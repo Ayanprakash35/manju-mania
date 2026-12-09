@@ -21,6 +21,8 @@ import { buildRoom15, inSafe15 } from './room15.js';
 import { Komynini } from './komynini.js';
 import { Story, floorOf } from './story.js';
 import { Book } from './book.js';
+import { Briefing } from './briefing.js';
+import { Finale } from './finale.js';
 
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
@@ -123,21 +125,23 @@ addEventListener('keydown', (e) => {
   if (state !== 'play' || devcon?.open) return;
   keys[e.code] = true;
   if (e.repeat) return;
-  if (e.code === 'KeyR') respawn();
+  if (e.code === 'KeyR') { if (story.phase === 'finale') finale.reload(); else respawn(); }   // the finale: reload, no shortcut home
   if (e.code === 'KeyV') retro.setEnabled(!retro.enabled);
   if (e.code === 'KeyF') torchOn = !torchOn;                 // flashlight (fly/no-clip is console-only: `fly`)
-  if ((e.code === 'Space' || e.code === 'Enter') && story.skip()) return;       // skip the intro
+  if ((e.code === 'Space' || e.code === 'Enter') && (story.skip() || finale.skip())) return;       // skip the intro / the drag outside
   if (story.busy) return;
   if (e.code === 'KeyE') {
+    if (finale.interact(feetPos())) return;                    // your bed, at the very end
     if (story.interact()) return;                             // items, food, light switches
     const d = roomDoors.pick(camera); if (d) { if (roomDoors.toggle(d, player.position)) audio.door(); else audio.rattle(); }
   }
-  if (/^Digit[1-5]$/.test(e.code)) story.select(+e.code.slice(5) - 1);
+  if (/^Digit[1-6]$/.test(e.code)) story.select(+e.code.slice(5) - 1);
   if (e.code === 'KeyM' && story.have.laptop) { story.mapBig = !story.mapBig; story.render(); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyE') story.release(); });
 // items: click uses the selected one (right-click: eat food), the wheel picks another
 addEventListener('mousedown', (e) => { if (state === 'play' && controls.isLocked && !devcon?.open) story.use(e.button); });
+addEventListener('mouseup', (e) => { if (e.button === 0) finale.trigger = false; });
 addEventListener('contextmenu', (e) => { if (state === 'play') e.preventDefault(); });
 addEventListener('wheel', (e) => { if (state === 'play' && controls.isLocked) story.cycle(Math.sign(e.deltaY)); }, { passive: true });
 
@@ -152,9 +156,11 @@ try { const v = parseFloat(localStorage.getItem(SAT_KEY)); if (v >= 0 && v <= 2)
 const applySaturation = () => { renderer.domElement.style.filter = Math.abs(saturation - 1) < 0.005 ? '' : `saturate(${saturation.toFixed(2)})`; };
 applySaturation();
 const menu = new Menu({
-  newGame: () => { if (!ready) return; audio.start(); controls.lock(); fresh = true; },   // play starts once the pointer is locked
+  // New game shows the guide first (unless you ticked it off); its Start button is the click that locks the pointer
+  newGame: () => { if (!ready) return; const go = () => { audio.start(); controls.lock(); fresh = true; }; if (briefing.skip) go(); else briefing.show('new', go); },   // play starts once the pointer is locked
+  howTo: () => briefing.show('view'),
   resume: () => { audio.start(); controls.lock(); },
-  quit: () => { story.quit(); state = 'menu'; menu.open('title'); document.body.classList.add('inmenu'); flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); },
+  quit: () => { story.quit(); finale.reset(); state = 'menu'; menu.open('title'); document.body.classList.add('inmenu'); flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); },
   setRetro: (v) => retro.setEnabled(v), retro: () => retro.enabled,
   setSound: (v) => audio.setMuted(!v), sound: () => !audio.muted,
   saturation: () => saturation,
@@ -165,7 +171,7 @@ const menu = new Menu({
 // first interaction anywhere on the title screen starts the ambience (browsers block audio before that)
 addEventListener('pointerdown', () => audio.start(), { once: true });
 controls.addEventListener('lock', () => {
-  if (fresh) { lives = LIVES; renderLives(); respawn(); torchOn = true; fresh = false; stamina = 1; exhausted = false; manju.state = 'off'; manju.alert = 0; manjuGrace = 40; health.reset(); mutty.reset(); zoya.reset(); charGrace = 34; charSpawnT = 0; story.newGame(); }
+  if (fresh) { finale.reset(); lives = LIVES; renderLives(); respawn(); torchOn = true; fresh = false; stamina = 1; exhausted = false; manju.state = 'off'; manju.alert = 0; manjuGrace = 40; health.reset(); mutty.reset(); zoya.reset(); charGrace = 34; charSpawnT = 0; story.newGame(); }
   menu.close(); document.body.classList.remove('inmenu'); state = 'play';
 });
 document.addEventListener('pointerlockerror', () => {
@@ -174,6 +180,8 @@ document.addEventListener('pointerlockerror', () => {
 });
 controls.addEventListener('unlock', () => {
   for (const k in keys) keys[k] = false;
+  finale.trigger = false;
+  if (finale.phase === 'sleep') return;               // the ending lets the mouse go so you can click Back to menu
   if (state === 'play' && !devcon?.open) { state = 'pause'; director.reset(); audio.setHum(0); menu.open('pause'); document.body.classList.add('inmenu'); }
 });
 
@@ -450,6 +458,27 @@ function renderLives() {
 }
 renderLives();
 Object.assign(story, { manju, mutty, zoya, health, book, komynini });
+// put the player somewhere (feet height), optionally facing a point; used by the console and the finale
+function teleportPlayer(x, feet, z, lx, lz) {
+  player.position.set(x, feet + PLAYER.radius + PLAYER.segment + 0.05, z); vel.set(0, 0, 0);
+  inStudentRoom = false;
+  camera.position.copy(player.position).y += PLAYER.eye;
+  if (lx != null) camera.lookAt(lx, camera.position.y, lz);
+}
+// the finale (src/finale.js): the chase when the last light comes on, the courtyard boss fights, the bed
+const finale = new Finale({
+  scene, camera, audio, voices, story, health, roomDoors, getCollider: () => collider,
+  chars: () => ({ manju, mutty, zoya, komynini }),
+  feet: () => feetPos(), teleport: teleportPlayer, listener: () => listener(),
+  placeManjuBehind: (feet) => placeManjuNear(feet, true),
+  push: (dx, dz) => { player.position.x += dx; player.position.z += dz; finale.clampPlayer(player.position); },
+  heal: (n) => healPlayer(n), burst: (ms) => menu.burst(ms),
+  unlock: () => { if (controls.isLocked) controls.unlock(); },
+  onEnd: () => quitToMenu(),
+});
+story.finale = finale;
+// "before you play": the guide New game shows first (src/briefing.js)
+const briefing = new Briefing({ portrait: (id) => book.portrait(id), tick: () => audio.tick() });
 function damagePlayer(amount = 1, source = 'mutty', force = false) { return health.damage(amount, source, force); }
 function healPlayer(amount = 1) { return health.heal(amount); }
 
@@ -457,7 +486,8 @@ const lookQ = new THREE.Quaternion(), lookM = new THREE.Matrix4(), headW = new T
 let caughtBy = 'manju', killedBy = null;
 function caught(by = 'manju', source = null) {
   if (cheat.god || state === 'caught') return;
-  if (by !== 'health' && playerSafe()) return;              // room 15: nobody catches you in there
+  if (finale.onCaught(by)) return;                          // the finale chase: he drags you outside instead
+  if (by !== 'health' && playerSafe() && !finale.active) return;              // room 15: nobody catches you in there
   lives = Math.max(0, lives - 1); renderLives();
   caughtBy = by; killedBy = by === 'manju' ? 'manju' : source;         // for the death screen's character card
   state = 'caught'; caughtT = 0; caughtPos.copy(camera.position); lungeT = -1; deadShown = false;
@@ -502,7 +532,7 @@ function caughtUpdate(dt) {
     deadLineEl.textContent = over ? 'No chances left. Your stuff stays confiscated.' : pickConfiscatedLine();
     deadLivesEl.innerHTML = `<span class="k">LIVES</span>${Array.from({ length: LIVES }, (_, i) => `<i class="${i < lives ? '' : 'gone'}${i === lives ? ' lost' : ''}"></i>`).join('')}<span class="n">${over ? 'game over' : lives === 1 ? 'last chance' : `${lives} left`}</span>`;
     againBtn.textContent = over ? 'Start over' : 'Try again';
-    const card = killedBy ? book.deathCard(killedBy) : '';             // who got you, what they do, how to avoid them
+    const card = killedBy ? book.deathCard(killedBy, finale.tips(killedBy)) : '';             // who got you, what they do, how to avoid them
     if (killedBy) book.discover(killedBy, true);
     deadProfileEl.innerHTML = card; deadProfileEl.hidden = !card;
     deadEl.hidden = false; document.body.classList.add('inmenu');
@@ -514,9 +544,12 @@ function tryAgain() {
   catchLight.intensity = 0;
   deadEl.hidden = true; document.body.classList.remove('inmenu');
   respawn(); stamina = 1; exhausted = false; torchOn = true;
-  health.reset(); story.retry(); hurtEl.classList.remove('on'); lowBeatT = 0;
+  health.reset(); hurtEl.classList.remove('on'); lowBeatT = 0;
+  if (finale.retry() === 'arena') { state = 'play'; controls.lock(); return; }   // the courtyard: this round again
+  story.retry();
   manju.spawnFar(feetPos()); manju.alert = 0; manju.state = 'off'; manjuGrace = 12; director.reset();
   mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0;
+  if (finale.phase === 'chase') { manju.speedBoost = 1; mutty.state = 'off'; zoya.state = 'off'; }   // he comes again in a moment
   state = 'play'; controls.lock();
 }
 const againBtn = document.getElementById('again'), deadLivesEl = document.getElementById('deadlives');
@@ -529,7 +562,7 @@ function startOver() {
 }
 const deadProfileEl = document.getElementById('deadprofile');
 document.getElementById('deadbook').addEventListener('click', () => book.open(killedBy || undefined));
-const quitToMenu = () => { story.quit(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
+const quitToMenu = () => { story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
 document.getElementById('giveup').addEventListener('click', quitToMenu);
 addEventListener('keydown', (e) => { if (!deadEl.hidden && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); tryAgain(); } });
 const doorsLoaded = roomDoors.load('./public/doors.json').catch((e) => console.warn('doors.json', e));
@@ -703,6 +736,7 @@ function frame() {
     const beforeFeet = before.clone().setY(before.y - PLAYER.radius - PLAYER.segment);
     const wasGround = onGround;
     if (controls.isLocked && state === 'play' && !story.busy) for (let i = 0; i < SUBSTEPS; i++) { step(dt / SUBSTEPS); if (!onGround) airVy = Math.min(airVy, vel.y); }
+    finale.clampPlayer(player.position);                    // the courtyard fight: no way out
     if (state === 'play' && controls.isLocked && !flying) updateRoomState(beforeFeet, feetPos());   // no-clip: flying clears the flag itself
     if (onGround && !wasGround && !flying) {                 // landing: knees give a little, then spring back
       landV -= Math.min(2.2, Math.max(0, -airVy - 2) * 0.35); airVy = 0;
@@ -780,7 +814,8 @@ function frame() {
     landNoiseT -= dt;
     const noise = !moving ? (landNoiseT > 0 ? 9 : 0) : crouching ? 0 : speed > 4.5 ? 12 : 4;
     if (state === 'play' && wdt > 0 && !devcon?.open) {
-      if (manju.state === 'off' && manju.ready && nav?.ready && manju.enabled) { manjuGrace -= wdt; if (manjuGrace <= 0) manju.spawnFar(feetPos()); }
+      const fin = finale.active;                              // the finale drives everyone itself (src/finale.js)
+      if (!fin && manju.state === 'off' && manju.ready && nav?.ready && manju.enabled) { manjuGrace -= wdt; if (manjuGrace <= 0) manju.spawnFar(feetPos()); }
       camera.getWorldDirection(camDir);
       const safe = playerSafe();
       story.update(wdt, { feet: feetPos(), safe });
@@ -790,7 +825,7 @@ function frame() {
       const ctx = { feet: feetPos(), eyePos: camera.position, camDir, torchOn, torchI: torch.intensity, noise: safe ? 0 : Math.max(noise, story.noise), crouch: crouching, hidden: hiddenNow, inRoom: inStudentRoom || safe, safe, lit: story.lit };
       if (manjuReinforceT > 0 && safe) { manjuReinforceT = 0; manju.speedBoost = 1; }   // nobody tells him where you are in room 15
       // ducking into room 15 ends it: he gives up and his wandering keeps well away from the room while you're in there
-      if (safe && !wasSafe) manju.giveUp(ROOM15_C);
+      if (safe && !wasSafe && !fin) manju.giveUp(ROOM15_C);
       if (!safe && wasSafe) manju.avoid = null;
       wasSafe = safe;
       if (manjuReinforceT > 0) {
@@ -799,15 +834,16 @@ function frame() {
         manju.lostT = 0;
         if (manjuReinforceT <= 0) manju.speedBoost = 1;
       }
-      manju.update(wdt, ctx);
-      if (state === 'play') mutty.update(wdt, ctx);
-      if (state === 'play') zoya.update(wdt, ctx);
-      if (state === 'play') voiceTick(wdt, ctx);
+      if (fin) finale.update(wdt, ctx); else finale.updateGuide(ctx);
+      if (!fin || finale.phase === 'chase') manju.update(wdt, ctx);
+      if (state === 'play' && !fin) mutty.update(wdt, ctx);
+      if (state === 'play' && !fin) zoya.update(wdt, ctx);
+      if (state === 'play' && !fin) voiceTick(wdt, ctx);
       if (state === 'play') komynini.update(wdt, { inRoom: safe, doorOpen: !story.busy && !!room15Door && room15Door.open > 0.15, listener: listener() });
       // bring the two floor-bound characters in after the grace period
       charSpawnT -= wdt;
       if (charGrace > 0) charGrace -= wdt;
-      if (charGrace <= 0 && charSpawnT <= 0) {
+      if (charGrace <= 0 && charSpawnT <= 0 && !fin) {
         charSpawnT = 1;
         if (mutty.state === 'off' && mutty.ready && mutty.nav?.ready) mutty.spawnFar(ctx.feet);
         if (zoya.state === 'off' && zoya.ready && zoya.nav?.ready) zoya.spawnFar(ctx.feet);
@@ -820,7 +856,7 @@ function frame() {
     if (state !== 'play') audio.updateThreat(rawDt);          // audio.update only runs in play; keep the music fading out on the death screen, pause and menu
     retro.setChase(state === 'caught' ? 1 : threat);
     if (threat > 0.15 && director.fig) director.vanish(false);
-    if (state === 'play' && wdt > 0 && !devcon?.open && threat < 0.15 && !playerSafe() && !story.busy && !story.hidden) director.update(wdt, { moving, torchOn });   // no scares in room 15 / the intro
+    if (state === 'play' && wdt > 0 && !devcon?.open && threat < 0.15 && !playerSafe() && !story.busy && !story.hidden && !finale.active) director.update(wdt, { moving, torchOn });   // no scares in room 15 / the intro
     // fog follows you in and out of the building
     if ((pickFrame & 7) === 0) indoorK += ((director.indoors() ? 1 : 0) - indoorK) * 0.25;
     scene.fog.color.lerpColors(FOG_OUT, FOG_IN, indoorK); scene.background.copy(scene.fog.color);
@@ -838,7 +874,7 @@ function frame() {
     }
 
     roomDoors.update(wdt);
-    const storyHint = state === 'play' ? story.hint() : null;
+    const storyHint = state === 'play' ? (finale.hint(feetPos()) || story.hint()) : null;
     if (++pickFrame % 4 === 0) looked = controls.isLocked && !storyHint ? roomDoors.pick(camera) : null;
     if (pickFrame % 15 === 0) story.tickUi();
     hintEl.style.display = storyHint || looked ? 'block' : 'none';
@@ -876,14 +912,9 @@ var devcon = new DevConsole({
     if (!open && state === 'play') controls.lock();
   },
   pause: () => { if (state === 'play') { state = 'pause'; director.reset(); audio.setHum(0); menu.open('pause'); document.body.classList.add('inmenu'); } },
-  quit: () => { state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); hurtEl.classList.remove('on'); menu.open('title'); document.body.classList.add('inmenu'); },
+  quit: () => { story.quit(); finale.reset(); state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); hurtEl.classList.remove('on'); menu.open('title'); document.body.classList.add('inmenu'); },
   respawn,
-  teleport: (x, feet, z, lx, lz) => {
-    player.position.set(x, feet + PLAYER.radius + PLAYER.segment + 0.05, z); vel.set(0, 0, 0);
-    inStudentRoom = false;                     // console teleport can't inherit room safety
-    camera.position.copy(player.position).y += PLAYER.eye;
-    if (lx != null) camera.lookAt(lx, camera.position.y, lz);
-  },
+  teleport: teleportPlayer,                    // (console teleport can't inherit room safety: it clears the flag)
   feet: () => player.position.clone().setY(player.position.y - PLAYER.radius - PLAYER.segment),
   setFly: (v) => { flying = v; vel.set(0, 0, 0); }, flying: () => flying,
   setTorch: (v) => { torchOn = v; }, torchOn: () => torchOn,
@@ -899,4 +930,4 @@ var devcon = new DevConsole({
 });
 
 // debug hooks for automated testing
-window.__game = { book, story, komynini, get room15Door() { return room15Door; }, get room15() { return room15; }, playerSafe, retro, roomDoors, controls, menu, director, sky, devcon, cheat, manju, mutty, zoya, voices, voiceT, health, damagePlayer, healPlayer, tryAgain, caught: (by = 'manju') => caught(by), caughtUpdate: (dt) => caughtUpdate(dt), reportToManju, updateRoomState, get inRoom() { return inStudentRoom; }, get manjuReinforceT() { return manjuReinforceT; }, get lives() { return lives; }, set lives(v) { lives = v; renderLives(); }, get nav() { return nav; }, get state() { return state; }, get collider() { return collider; }, renderer, scene, player, camera, keys, respawn, step: (n = 60) => { for (let i = 0; i < n * SUBSTEPS; i++) step(1 / 60 / SUBSTEPS); camera.position.copy(player.position).y += PLAYER.eye; }, setFly: (v) => { flying = v; } };
+window.__game = { book, story, finale, briefing, teleport: teleportPlayer, feetPos, komynini, get room15Door() { return room15Door; }, get room15() { return room15; }, playerSafe, retro, roomDoors, controls, menu, director, sky, devcon, cheat, manju, mutty, zoya, voices, voiceT, health, damagePlayer, healPlayer, tryAgain, caught: (by = 'manju') => caught(by), caughtUpdate: (dt) => caughtUpdate(dt), reportToManju, updateRoomState, get inRoom() { return inStudentRoom; }, get manjuReinforceT() { return manjuReinforceT; }, get lives() { return lives; }, set lives(v) { lives = v; renderLives(); }, get nav() { return nav; }, get state() { return state; }, get collider() { return collider; }, renderer, scene, player, camera, keys, respawn, step: (n = 60) => { for (let i = 0; i < n * SUBSTEPS; i++) step(1 / 60 / SUBSTEPS); camera.position.copy(player.position).y += PLAYER.eye; }, setFly: (v) => { flying = v; } };

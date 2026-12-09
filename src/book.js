@@ -177,5 +177,6 @@ export class Book {
     slot.innerHTML = this.card(e, this.seen.has(e.id));
   }
   // the death screen: the compact card of whoever got you
-  deathCard(id) { const e = this.entry(id); return e ? this.card(e, true, true, true) : ''; }
+  // fight: { chk, avoid } from the courtyard boss fight (src/finale.js), replacing the usual sneaking advice
+  deathCard(id, fight = null) { const e = this.entry(id); return e ? this.card(fight ? { ...e, ...fight } : e, true, true, true) : ''; }
 }

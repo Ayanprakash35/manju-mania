@@ -11,6 +11,11 @@ First-person horror game (work in progress) set in a hostel building, built from
 sitting on your bed, Manju bursts in furious and your laptop, tablet, music player and face mask are sucked out of the
 room into him. They land in random rooms across all three floors (at least one per floor). Space skips.
 
+**Before you play** (src/briefing.js): New game opens Cowshit's notes first, four pages of his notebook (tonight, my
+stuff, them, keys). It's hints, not a walkthrough, and every line sits on the paper's ruled lines (a 27 px grid).
+"Start the night" skips from any page, a tick box hides it before later games, and **How to play** on the title and
+pause menus opens it again.
+
 **Crosshair:** a small plus with a centre dot; over anything you can use (items, food, switches, doors, Komynini) it
 turns 45° and opens into an amber ring.
 
@@ -21,7 +26,26 @@ Press E once and stay close, roughly facing it, until it clicks (1.2 s, 0.4 s lo
 away cancels). Aiming counts within ~0.4 m of the plate. Switching makes noise, the clunk brings whoever's near to
 look, a toast counts them, and every light that comes on lets Manju, Mutty and Zoya see you from further off and move a
 little faster);
-3. the finale (not built yet).
+Once all four are back, a banner, a toast, Komynini and the notepad all say to go **down to the ground floor**, and an
+arrow at the top of the screen points the way: to the nearest stairs while you're upstairs, then to the nearest unlit
+switch with its distance;
+3. the finale (src/finale.js), below.
+
+**The finale** (src/finale.js): the last light starts a **chase**. Mutty and Zoya leave, and Manju comes at once from
+somewhere behind you, always knowing where you are and getting faster (8.4 m/s at the start with the lights on, up to
+~13). Room 15, the cubicles and the dark don't stop him, and after 26 s he gets you regardless. The **capture** costs no
+life: his face, then black while he drags you outside (space skips), and you're dropped in the **main courtyard**.
+Floodlights clunk on, Komynini yells "bro. catch." from the window, and a **gun** appears in slot 6 (click to shoot,
+holding fires repeatedly, 12 rounds, R reloads). Then three **boss rounds**, each with a health bar at the top:
+**Mutty** (crawls, coils up as the tell, lunges, runs off every 5 hits), **Dr Zoya** (stays 8-13 m away, sidesteps,
+shouts slow purple orbs, three at once below half health, one slower orb at a time if you masked her earlier) and
+**Manju** (walks you down flicking embers; when his eyes flare he charges in a straight line for 2 hearts and a
+knockback; if he hits the edge of the courtyard he's stunned and shots do double damage; below half health three
+embers and double charges). You can't leave the courtyard during the fight. +2 hearts between rounds. Dying costs a
+life and restarts the round you're on, with a death card that gives tips for that boss; out of lives is EXPELLED.
+When all three are down the courtyard doors open and the arrow leads you **back to bed**: E next to your bed in room
+15 to sleep, then 6:30 AM, a few lines, THE END, back to menu. To add a boss, add an entry to `BOSSES` in
+src/finale.js (and an `ai_*` method if it fights differently).
 
 **Items** (1-5 to pick, click to use; each explains itself when you pick it up):
 - **Laptop**: the map, shown as a tablet you're holding (bottom left, tilted; FIND MY / MAP app with floor, clock and
@@ -219,7 +243,7 @@ Press <kbd>`</kbd> (the key left of 1) to open it, Esc or ` to close. Up/Down re
 | `pause`, `menu` | pause menu / back to the title |
 
 ## Title menu (src/menu.js)
-Glitched wordmark and menu (new game / controls / settings); Esc opens it as a pause menu. Settings: retro filter,
+Glitched wordmark and menu (new game / how to play / controls / settings / character book); Esc opens it as a pause menu. Settings: retro filter,
 sound, and a saturation slider (0-200 %, a CSS `saturate()` on the canvas so it works with or without the retro
 filter; remembered in localStorage). Behind it the live
 scene plays slow camera shots cut with glitch tears, with the torch cutting in and out.

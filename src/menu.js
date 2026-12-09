@@ -26,6 +26,7 @@ export class Menu {
   items() {
     if (this.mode === 'pause') return [
       { t: 'Resume', go: () => this.h.resume() },
+      { t: 'How to play', go: () => this.h.howTo?.() },
       { t: 'Controls', go: () => this.show('controls') },
       { t: 'Settings', go: () => this.show('settings') },
       { t: 'Character book', go: () => this.h.book?.() },
@@ -33,7 +34,7 @@ export class Menu {
     ];
     return [
       { t: 'New game', go: () => this.h.newGame(), off: !this.ready },
-      { t: 'Continue', off: true },
+      { t: 'How to play', go: () => this.h.howTo?.() },
       { t: 'Controls', go: () => this.show('controls') },
       { t: 'Settings', go: () => this.show('settings') },
       { t: 'Character book', go: () => this.h.book?.() },
@@ -75,7 +76,7 @@ export class Menu {
     if (which === 'controls') {
       this.panel.innerHTML = `<h3>Controls</h3><table>${[
         ['W A S D', 'Walk'], ['Mouse', 'Look'], ['Shift', 'Run'], ['E', 'Open / close door'], ['F', 'Flashlight'],
-        ['Ctrl / C', 'Crouch'], ['1 – 5', 'Pick an item'], ['Click', 'Use item'], ['Right-click', 'Eat food'], ['Hold E', 'Light switch'], ['M', 'Big map (laptop)'], ['R', 'Back to start'], ['V', 'Retro filter'], ['Esc', 'Pause'],
+        ['Ctrl / C', 'Crouch'], ['1 – 5', 'Pick an item'], ['Click', 'Use item'], ['Right-click', 'Eat food'], ['E', 'Light switch (stay till it clicks)'], ['6', 'Gun (finale)'], ['R', 'Back to room 15 · reload (finale)'], ['M', 'Big map (laptop)'], ['V', 'Retro filter'], ['Esc', 'Pause'],
       ].map(([k, v]) => `<tr><td>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join('')}</td><td>${v}</td></tr>`).join('')}</table>`;
     } else if (which === 'settings') {
       const row = (label, on, fn) => {

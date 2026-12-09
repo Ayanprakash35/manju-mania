@@ -24,6 +24,10 @@ const ART = {
     '................', '................', '..kkkkkkkkkkkk..', '.krrrrrrrrrrrrk.', '.krrkkkkkkkkrrk.', '.krkcCCCCCCckrk.',
     '.krkCyyyyyyCkrk.', '.krkcccccccckrk.', '.krkCCCCCCCCkrk.', '.krkcCCCCCCckrk.', '.krrkkkkkkkkrrk.', '.krwrwrrwrrwrrk.',
     '.krrrrrrrrrrrrk.', '..kkkkkkkkkkkk..', '................', '................'],
+  gun: [
+    '................', '................', '................', '.kkkkkkkkkkkkkk.', '.klllllllllllwk.', '.kgggggggggggdk.',
+    '.kkkkkkkkkkkkkk.', '..kddkk.k.......', '..kddk.kk.......', '..kddkkk........', '.kddk...........', '.kddk...........',
+    '.kddk...........', '.kkkk...........', '................', '................'],
 };
 const cache = {};
 export function icon(id, scale = 4) {

@@ -229,3 +229,83 @@ body.cut #lives { display: none !important; }
 #deadlives i.lost { animation: lifeLost 1.4s .4s steps(6) both; }
 @keyframes lifeLost { 0% { background: var(--bone); transform: scale(1); } 30% { background: #ff3b30; transform: scale(1.4) rotate(-8deg); } 60% { background: #ff3b30; transform: scale(1.1) rotate(6deg); } 100% { background: rgba(232,236,234,.16); transform: scale(1); } }
 #dead.over h1 { color: #ff3b30; }
+
+/* ---------------------------------------------------------------- before you play: the roommate's notes
+   Everything on the sheet sits on a 27 px grid (one ruled line per row): line-heights, margins, pictures and
+   headings are all whole rows, so the writing stays on the lines. */
+#brief { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 45%, rgba(7,9,11,.78), rgba(0,0,0,.94)); padding: 18px; box-sizing: border-box; }
+#brief[hidden] { display: none; }
+#brief .book { width: min(680px, 96vw); max-height: 96vh; display: flex; flex-direction: column; }
+#brief .tabs { display: flex; gap: 4px; padding-left: 26px; flex-wrap: wrap; }
+#brief .tabs button { all: unset; cursor: pointer; padding: 5px 14px 3px; font: 20px/1 var(--hand); color: var(--ink); background: var(--paper-dark); border-radius: 6px 6px 0 0; opacity: .72; transform: translateY(3px); transition: transform .12s, opacity .12s; }
+#brief .tabs button:hover { opacity: .95; }
+#brief .tabs button.on { background: var(--paper); opacity: 1; transform: none; }
+#brief .sheet { --row: 27px; position: relative; overflow-y: auto; padding: var(--row) 30px var(--row) 58px; color: var(--ink); font: 20px/var(--row) var(--hand);
+  background-color: var(--paper); background-attachment: local;
+  background-image: linear-gradient(90deg, transparent 40px, var(--margin) 40px, var(--margin) 42px, transparent 42px), repeating-linear-gradient(transparent 0 24px, var(--rule) 24px 25px, transparent 25px 27px);
+  box-shadow: 0 30px 70px rgba(0,0,0,.85); border-radius: 2px 2px 3px 3px; }
+#brief .sheet * { line-height: var(--row); }
+#brief .sheet.flip { animation: briefin .28s ease-out; }
+@keyframes briefin { from { transform: translateY(6px) rotate(-.3deg); } to { transform: none; } }
+#brief .tape { position: absolute; top: -9px; right: 70px; width: 84px; height: 22px; transform: rotate(5deg); background: rgba(232,222,190,.7); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+#brief .hd { display: flex; justify-content: space-between; height: var(--row); font-size: 16px; color: rgba(35,33,30,.5); }
+#brief h2 { margin: 0; height: calc(var(--row) * 2); font: 36px/calc(var(--row) * 2) var(--hand); color: var(--graphite); text-decoration: underline; text-decoration-color: var(--red-pen); text-underline-offset: 6px; }
+#brief p { margin: 0; } #brief p.sp { height: var(--row); } #brief p.big { font-size: 26px; color: var(--blue-pen); }
+#brief b { font-weight: normal; color: var(--blue-pen); }
+#brief kbd { display: inline-block; min-width: 13px; height: 20px; padding: 0 5px; margin: 0 1px; font: 15px/20px var(--pix) !important; color: var(--bone); background: var(--ink); border: 0; border-radius: 3px; text-align: center; vertical-align: 1px; }
+#brief .facts > div { display: flex; align-items: center; gap: 10px; height: var(--row); }
+#brief .hearts, #brief .skulls { display: inline-flex; gap: 3px; flex: none; width: 96px; }
+#brief .hearts i { width: 14px; height: 12px; background: #b8453c; clip-path: polygon(20% 0, 40% 0, 40% 12%, 60% 12%, 60% 0, 80% 0, 80% 12%, 90% 12%, 90% 25%, 100% 25%, 100% 49%, 90% 49%, 90% 63%, 80% 63%, 80% 75%, 70% 75%, 70% 88%, 60% 88%, 60% 100%, 40% 100%, 40% 88%, 30% 88%, 30% 75%, 20% 75%, 20% 63%, 10% 63%, 10% 49%, 0 49%, 0 25%, 10% 25%, 10% 12%, 20% 12%); }
+#brief .skulls i { width: 14px; height: 14px; background: var(--ink); clip-path: polygon(20% 0, 80% 0, 100% 20%, 100% 60%, 80% 70%, 80% 100%, 20% 100%, 20% 70%, 0 60%, 0 20%); }
+#brief .safe { flex: none; width: 96px; font: 22px var(--pix); color: #b8860b; }
+#brief .it, #brief .p { display: flex; gap: 12px; align-items: flex-start; min-height: calc(var(--row) * 2); }
+#brief .it img { flex: none; width: 46px; height: 46px; margin: 2px 4px 0 0; image-rendering: pixelated; background: var(--ink); border: 2px solid var(--ink); border-radius: 3px; box-sizing: border-box; }
+#brief .it b, #brief .p b { display: block; }
+#brief .it span, #brief .p span { display: block; }
+#brief .p .face { flex: none; width: 50px; height: 50px; margin: 2px 0 0; background: #000 center / cover no-repeat; image-rendering: pixelated; border: 2px solid var(--ink); box-sizing: border-box; }
+#brief .keys { border-collapse: collapse; } #brief .keys td { padding: 0 16px 0 0; height: var(--row); vertical-align: top; } #brief .keys td:first-child { white-space: nowrap; }
+#brief .nav { display: flex; align-items: center; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+#brief .nav .sp { flex: 1; }
+#brief .again { display: flex; align-items: center; gap: 6px; font: 16px var(--pix); color: var(--dim); cursor: pointer; letter-spacing: .5px; }
+#brief .again input { accent-color: var(--amber); }
+#brief.view .again { visibility: hidden; }
+#brief .nav button { all: unset; cursor: pointer; padding: 6px 16px 4px; font: 24px/1 var(--pix); letter-spacing: 1px; text-transform: uppercase; color: var(--bone); border: 2px solid rgba(239,233,220,.35); }
+#brief .nav button:hover:not(:disabled), #brief .nav button:focus-visible { border-color: var(--bone); }
+#brief .nav button:disabled { opacity: .3; cursor: default; }
+#brief .nav button[hidden] { display: none; }
+#brief .nav .go { background: var(--bone); color: var(--night); border-color: var(--bone); }
+#brief .nav .go:hover { background: var(--amber); border-color: var(--amber); }
+
+/* ---------------------------------------------------------------- the finale: guide arrow, boss bar, ammo, ending */
+#guide { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 6; pointer-events: none; display: flex; align-items: center; gap: 10px; padding: 4px 14px 4px 8px; background: #000; border: 3px solid var(--bone); color: var(--bone); font: 22px/1 var(--pix); letter-spacing: .5px; white-space: nowrap; box-shadow: 0 4px 0 rgba(0,0,0,.5); }
+#guide[hidden] { display: none; }
+#guide .ar { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; color: var(--amber); font-size: 24px; transition: transform .08s linear; }
+#boss { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); width: clamp(220px, calc(100vw - 600px), 560px); z-index: 6; pointer-events: none; color: var(--bone); }
+#boss[hidden] { display: none; }
+#boss .nm { display: flex; justify-content: space-between; align-items: baseline; font: 30px/1 var(--pix); letter-spacing: 3px; text-shadow: 0 2px 0 #000; }
+#boss .nm span { font-size: 18px; letter-spacing: 1px; color: var(--dim); }
+#boss .bar { position: relative; height: 14px; margin-top: 4px; background: #000; border: 3px solid var(--bone); box-shadow: 0 3px 0 rgba(0,0,0,.6); }
+#boss .bar i { position: absolute; left: 0; top: 0; bottom: 0; }
+#boss .bar .fill { background: var(--blood); transition: width .08s; }
+#boss .bar .lag { background: var(--amber); transition: width .7s .25s ease-out; }
+#boss:not([hidden]) ~ #guide { display: none; }
+#ammo { position: fixed; right: 22px; bottom: 22px; z-index: 6; pointer-events: none; text-align: right; color: var(--bone); text-shadow: 0 2px 0 #000; }
+#ammo[hidden] { display: none; }
+#ammo b { display: block; font: 40px/1 var(--pix); letter-spacing: 2px; }
+#ammo span { font: 20px/1 var(--pix); color: var(--amber); }
+#ammo.low b { color: var(--blood); }
+#ending { position: fixed; inset: 0; z-index: 21; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: var(--bone); }
+#ending[hidden] { display: none; }
+#ending .clock { display: flex; align-items: baseline; gap: 12px; animation: rise 1.2s ease-out both; }
+#ending .digits { font: 110px/1 var(--pix); color: #ff2a1a; text-shadow: 0 0 18px rgba(255,42,26,.6); letter-spacing: 6px; }
+#ending .digits .c { animation: blink 1s steps(1) infinite; }
+#ending .ampm { font: 40px var(--pix); color: #ff2a1a; }
+#ending .lines { min-height: 150px; text-align: center; font: 28px/1.35 var(--pix); }
+#ending .lines p { margin: 0 0 4px; }
+#ending .fin { text-align: center; animation: rise 1s ease-out both; }
+#ending .fin[hidden] { display: none; }
+#ending .fin h1 { margin: 0; font: 64px/1 var(--hand); letter-spacing: 4px; }
+#ending .fin p { margin: 4px 0 18px; font: 22px var(--pix); color: var(--dim); letter-spacing: 4px; text-transform: uppercase; }
+#ending .fin button { all: unset; cursor: pointer; padding: 6px 20px 4px; font: 26px/1 var(--pix); letter-spacing: 1px; text-transform: uppercase; color: var(--night); background: var(--bone); }
+#ending .fin button:hover { background: var(--amber); }
+body.inmenu #guide, body.inmenu #boss, body.inmenu #ammo, body.cut #guide, body.cut #boss, body.cut #ammo, body.nohud #guide, body.nohud #boss, body.nohud #ammo { display: none !important; }
