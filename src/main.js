@@ -950,7 +950,7 @@ function frame() {
     }
 
     roomDoors.update(wdt);
-    const storyHint = state === 'play' ? (finale.hint(feetPos()) || story.hint()) : null;
+    const storyHint = state === 'play' ? (hs.active ? hs.hint() : finale.hint(feetPos()) || story.hint()) : null;   // hide and seek: its own E prompts
     if (++pickFrame % 4 === 0) looked = controls.isLocked && !storyHint ? roomDoors.pick(camera) : null;
     if (pickFrame % 15 === 0) story.tickUi();
     hintEl.style.display = storyHint || looked ? 'block' : 'none';

@@ -325,8 +325,41 @@ export class HideSeek {
     if (!this.active || this.stage === 'pick' || this.stage === 'end' || this.role === 'caught') return false;
     if (this.cupIn) { this.exitCup(); return true; }
     if (this.under) { this.exitUnder(); return true; }
+    const { cup, bed } = this.target();
+    if (bed) {
+      const b = bed, feet = this.o.feet(), out = b.long === 'x' ? V(0, 0, Math.sign(feet.z - b.c.z) || 1) : V(Math.sign(feet.x - b.c.x) || 1, 0, 0);
+      this.under = { ...b, out, yaw: b.long === 'x' ? Math.PI / 2 : 0 };
+      this.o.audio.footstep?.(false); this.o.story.toast('under the bed', 'the NPCs can\'t see you here.  players can.  E to get out');
+      return true;
+    }
+    if (cup) {
+      if (this.isSeeker) {
+        this.creak(cup.front, true);
+        const who = this.cups.get(cup.id);
+        if (who != null && this.stage === 'seek') this.net.send({ t: 'catch', target: who }); else this.o.story.toast('empty', '');
+        return true;
+      }
+      if (this.cupCd > 0) { this.o.story.toast('wait', `you can get in again in ${Math.ceil(this.cupCd)} s`); return true; }
+      this.pendingCup = cup.id; this.net.send({ t: 'cup', id: cup.id, in: true });
+      return true;
+    }
+    return false;
+  }
+  // the E prompt under the crosshair (main.js shows it in place of the story's hints in this mode)
+  hint() {
+    if (!this.active || this.stage === 'pick' || this.stage === 'end' || this.role === 'caught') return null;
+    if (this.cupIn) return '<span class="key">E</span>get out';
+    if (this.under) return '<span class="key">E</span>crawl out';
+    const now = performance.now();
+    if (now - (this._hintT || 0) > 150) { this._hintT = now; this._hint = this.target(); }
+    const { cup, bed } = this._hint;
+    if (bed) return '<span class="key">E</span>hide under the bed';
+    if (cup) return this.isSeeker ? '<span class="key">E</span>open the almirah' : this.cupCd > 0 ? `almirah  · ${Math.ceil(this.cupCd)} s` : '<span class="key">E</span>hide in the almirah';
+    return null;
+  }
+  // what E would use: whatever you're looking at more directly, an almirah in front of you or (hiders) a bed beside you
+  target() {
     const feet = this.o.feet(), cam = this.o.camera, dir = V(); cam.getWorldDirection(dir);
-    // whatever you're looking at more directly: an almirah in front of you, or (hiders) a bed beside you
     let cup = null, cupScore = 0.3, cd = 1.4;
     for (const c of this.cupList) {
       if (Math.abs(c.floor - feet.y) > 1.0) continue;
@@ -345,24 +378,7 @@ export class HideSeek {
         if (k > bedScore) { bed = b; bedScore = k; }
       }
     }
-    if (bed && (!cup || bedScore > cupScore)) {
-      const b = bed, out = b.long === 'x' ? V(0, 0, Math.sign(feet.z - b.c.z) || 1) : V(Math.sign(feet.x - b.c.x) || 1, 0, 0);
-      this.under = { ...b, out, yaw: b.long === 'x' ? Math.PI / 2 : 0 };
-      this.o.audio.footstep?.(false); this.o.story.toast('under the bed', 'the NPCs can\'t see you here.  players can.  E to get out');
-      return true;
-    }
-    if (cup) {
-      if (this.isSeeker) {
-        this.creak(cup.front, true);
-        const who = this.cups.get(cup.id);
-        if (who != null && this.stage === 'seek') this.net.send({ t: 'catch', target: who }); else this.o.story.toast('empty', '');
-        return true;
-      }
-      if (this.cupCd > 0) { this.o.story.toast('wait', `you can get in again in ${Math.ceil(this.cupCd)} s`); return true; }
-      this.pendingCup = cup.id; this.net.send({ t: 'cup', id: cup.id, in: true });
-      return true;
-    }
-    return false;
+    return bed && (!cup || bedScore > cupScore) ? { bed } : { cup };
   }
 
   // ------------------------------------------------------------------ cupboards, beds
