@@ -6,6 +6,26 @@ First-person horror game (work in progress) set in a hostel building, built from
 ./run.sh
 ```
 
+## Multiplayer (src/mp/, server/)
+Title menu → **Multiplayer**: type a name, then **create a room** (Friends: the story together, up to 3; or Hide and
+seek, up to 12, seven minutes) or **join** one with its 4-character code. The room screen shows the code to share, who's
+in (each player slot has a signature colour), the host's mode / player-count settings, the hide and seek **seeker
+vote** (NPCs / Players / Both / Infected) and ready / start. When the host starts, everyone clicks in.
+- **Server:** `server/room.js` is one room: the lobby, host hand-over, the vote, and for hide and seek the stages and
+  timer (courtyard pick → 30 s head start → 7:00 seek → results), who's a seeker or caught, first-come item pickups and
+  one-player cupboards. Position and actions are relayed between players (15 updates a second); the host's browser
+  will run the NPCs and relay them. Locally `./run.sh` runs it in `tools/serve.mjs` (game files + rooms on one port;
+  `HOST=0.0.0.0 ./run.sh` lets other devices on your wifi join); online it runs in a Cloudflare Durable Object per room
+  code (`server/worker.js`, `wrangler.toml`).
+- **Other players** (`src/mp/peers.js`): placeholder blocky students in their colour (a faint glow so they read in the
+  dark) with swinging limbs, crouch, a torch that lights the corridor (the three nearest), and an on-screen name tag in
+  their colour, hidden past 12 m or behind walls. The real player models (12 GLBs from the character pipeline) will
+  replace the placeholder through the same small body interface.
+- **Not done yet:** the hide and seek rules in-game (seeker pick, items, cupboards, catching, spectating, the HUD) and
+  the shared story for Friends (synced NPCs, items, switches, lives).
+- **Deploy** (once the domain is active on Cloudflare): `npx wrangler login` once, then `npm run deploy` (builds dist/
+  and deploys to manjumania.ayan15.xyz).
+
 ## The story (src/story.js)
 **New game:** a short context card (room 15, 9:52 PM, laptop submission closed at 9:30), then the cutscene: you're
 sitting on your bed, Manju bursts in furious and your laptop, tablet, music player and face mask are sucked out of the

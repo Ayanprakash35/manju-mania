@@ -4,7 +4,7 @@
 #   ./run.sh convert <obj>   rebuild public/building.glb from a new Shapr3D OBJ export
 cd "$(dirname "$0")"
 if [ "$1" = "convert" ]; then node tools/convert.mjs "$2" public/building.glb; exit; fi
-[ -d node_modules/three ] || npm install --no-audit --no-fund
+{ [ -d node_modules/three ] && [ -d node_modules/ws ]; } || npm install --no-audit --no-fund
 PORT=${PORT:-8080}
 # If an older copy of this game's server is still holding the port, stop it.
 for pid in $(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null); do
@@ -13,4 +13,4 @@ for pid in $(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null); do
 done
 (sleep 1; open "http://localhost:$PORT") &
 echo "Building walkthrough at http://localhost:$PORT  (Ctrl+C to stop)"
-exec python3 tools/serve.py "$PORT"
+exec node tools/serve.mjs "$PORT"

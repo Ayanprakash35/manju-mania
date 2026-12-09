@@ -1,0 +1,236 @@
+// One multiplayer room (one room code): the lobby, then a match. Runtime-agnostic: the Cloudflare Durable Object
+// (server/worker.js) and the local dev server (tools/serve.mjs) both drive it with plain sockets ({ send, close }).
+//
+// What the server decides (so players can't disagree): who is in the room and who hosts, the mode and settings, the
+// seeker vote, when the match starts and ends, hide-and-seek stages and the timer, who's a seeker and who's caught,
+// which item was picked up first, and who is in which cupboard. Everything else (where you are, what you're doing,
+// the NPCs, which the host's browser runs) is relayed between players as it comes.
+//
+// Messages are JSON objects with a type `t`. Client → server:
+//   hi {name, create, mode, max}      first message; create=true makes the room (fails if it already exists)
+//   set {name?, ready?, slot?}        your lobby entry
+//   cfg {mode?, max?}                 host, in the lobby
+//   vote {v}                          hide and seek seeker type: npc | players | both | infected
+//   start                             host
+//   s {...}                           your state (position etc.), relayed to everyone else as {t:'s', id, ...}
+//   ev {...}                          an event for everyone else (sounds, effects), relayed with id
+//   to {to, ...}                      a message for one player (e.g. a request to the host), relayed with from
+//   npc {...}                         host only: the NPCs' state, relayed
+//   items {list}                      host only, at the start of hide and seek: item spawns [{id, kind, x, y, z}]
+//   claim {item}                      pick an item up: first one wins → claimed {item, id}
+//   seeker {id}                       host only, during the courtyard pick: Mutty got this player first
+//   catch {target}                    a seeker tagged a hider (the host also sends this for NPC catches, with by:'npc')
+//   cup {id, in}                      get into / out of a cupboard (one per cupboard)
+//   lobby                             host, after a match: everyone back to the lobby
+//   ping {c}                          → pong {c, s} (server clock, for the match timer)
+// Server → client: welcome, room (lobby snapshot), start, stage, caught, claimed, cup, end, host, left, err, plus the
+// relays above.
+export const MODES = { friends: { max: 3 }, hide: { max: 12 } };
+export const HIDE = { pick: 45, hide: 30, seek: 7 * 60, end: 14 };      // seconds per stage (pick is a fallback cap)
+const SLOTS = 12;
+
+export class Room {
+  constructor(code, clock = () => Date.now()) {
+    this.code = code; this.now = clock;
+    this.players = new Map();          // id -> player
+    this.socks = new Map();            // sock -> id
+    this.nextId = 1; this.hostId = null; this.created = false;
+    this.settings = { mode: 'friends', max: 3 };
+    this.phase = 'lobby';              // lobby | game
+    this.game = null; this.timer = null;
+  }
+  get empty() { return this.players.size === 0; }
+
+  // ------------------------------------------------------------------ connections
+  open(sock) { this.socks.set(sock, null); }
+  close(sock) {
+    const id = this.socks.get(sock); this.socks.delete(sock);
+    if (id == null) return;
+    const p = this.players.get(id); this.players.delete(id);
+    this.bcast({ t: 'left', id, name: p?.name });
+    if (this.empty) { this.stopTimer(); this.game = null; this.phase = 'lobby'; this.created = false; return; }
+    if (this.hostId === id) { this.hostId = [...this.players.keys()][0]; this.bcast({ t: 'host', id: this.hostId }); }
+    if (this.game) this.onLeaveInGame(id);
+    this.sendRoom();
+  }
+  message(sock, raw) {
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m.t !== 'string') return;
+    const id = this.socks.get(sock);
+    if (id == null) { if (m.t === 'hi') this.hello(sock, m); return; }
+    const p = this.players.get(id); if (!p) return;
+    const fn = this[`on_${m.t}`]; if (fn) fn.call(this, p, m);
+  }
+  hello(sock, m) {
+    const name = clean(m.name) || 'player';
+    if (m.create) {
+      if (this.created && this.players.size) return send(sock, { t: 'err', code: 'taken', msg: 'That room code is taken.' });
+      this.created = true;
+      const mode = MODES[m.mode] ? m.mode : 'friends';
+      this.settings = { mode, max: clampMax(mode, m.max) };
+    } else if (!this.created || !this.players.size) return send(sock, { t: 'err', code: 'nosuch', msg: 'No room with that code.' });
+    if (this.players.size >= this.settings.max) return send(sock, { t: 'err', code: 'full', msg: 'That room is full.' });
+    if (this.phase !== 'lobby') return send(sock, { t: 'err', code: 'started', msg: 'That match has already started.' });
+    const used = new Set([...this.players.values()].map((p) => p.slot));
+    let slot = 0; while (used.has(slot)) slot++;
+    const id = this.nextId++;
+    const p = { id, name, slot, ready: false, vote: null, sock, joined: this.now(), last: null };
+    this.players.set(id, p); this.socks.set(sock, id);
+    if (this.hostId == null || !this.players.has(this.hostId)) this.hostId = id;
+    send(sock, { t: 'welcome', id, code: this.code, time: this.now(), room: this.snapshot() });
+    // catch the newcomer up on where everyone is
+    for (const q of this.players.values()) if (q !== p && q.last) send(sock, { ...q.last, t: 's', id: q.id });
+    this.sendRoom();
+  }
+
+  // ------------------------------------------------------------------ lobby
+  snapshot() {
+    return {
+      code: this.code, hostId: this.hostId, phase: this.phase, settings: this.settings,
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, slot: p.slot, ready: p.ready, vote: p.vote })),
+      votes: this.tally(),
+    };
+  }
+  sendRoom() { this.bcast({ t: 'room', room: this.snapshot() }); }
+  tally() { const v = { npc: 0, players: 0, both: 0, infected: 0 }; for (const p of this.players.values()) if (v[p.vote] != null) v[p.vote]++; return v; }
+  on_set(p, m) {
+    if (this.phase !== 'lobby') return;
+    if (m.name != null) p.name = clean(m.name) || p.name;
+    if (m.ready != null) p.ready = !!m.ready;
+    if (Number.isInteger(m.slot) && m.slot >= 0 && m.slot < SLOTS && ![...this.players.values()].some((q) => q !== p && q.slot === m.slot)) p.slot = m.slot;
+    this.sendRoom();
+  }
+  on_cfg(p, m) {
+    if (p.id !== this.hostId || this.phase !== 'lobby') return;
+    if (MODES[m.mode]) { this.settings.mode = m.mode; this.settings.max = clampMax(m.mode, m.max ?? this.settings.max); }
+    else if (m.max != null) this.settings.max = clampMax(this.settings.mode, m.max);
+    this.settings.max = Math.max(this.settings.max, this.players.size);
+    this.sendRoom();
+  }
+  on_vote(p, m) { if (this.phase === 'lobby' && ['npc', 'players', 'both', 'infected'].includes(m.v)) { p.vote = p.vote === m.v ? null : m.v; this.sendRoom(); } }
+  on_start(p) {
+    if (p.id !== this.hostId || this.phase !== 'lobby') return;
+    if (this.settings.mode === 'friends' && this.players.size > MODES.friends.max) return send(p.sock, { t: 'err', code: 'toomany', msg: 'Story mode is up to 3 players.' });
+    this.phase = 'game';
+    const seed = Math.floor(Math.random() * 2 ** 31);
+    const roster = [...this.players.values()].map((q) => ({ id: q.id, name: q.name, slot: q.slot }));
+    if (this.settings.mode === 'hide') {
+      const seekerType = this.pickSeekerType();
+      this.game = { mode: 'hide', seekerType, seed, stage: null, endsAt: 0, seekers: new Set(), caught: new Set(), items: new Map(), cups: new Map(), want: this.players.size >= 7 && seekerType !== 'npc' && seekerType !== 'infected' ? 2 : 1, catches: [] };
+      this.bcast({ t: 'start', mode: 'hide', seed, seekerType, roster, hostId: this.hostId });
+      this.toStage(seekerType === 'players' || seekerType === 'both' ? 'pick' : 'hide');
+      this.startTimer();
+    } else {
+      this.game = { mode: 'friends', seed };
+      this.bcast({ t: 'start', mode: 'friends', seed, roster, hostId: this.hostId });
+    }
+    for (const q of this.players.values()) q.ready = false;
+  }
+  pickSeekerType() {
+    const v = this.tally(), top = Math.max(...Object.values(v));
+    if (top === 0) return 'both';
+    const tied = Object.keys(v).filter((k) => v[k] === top);
+    return tied[Math.floor(Math.random() * tied.length)];
+  }
+  on_lobby(p) {
+    if (p.id !== this.hostId || this.phase !== 'game') return;
+    this.backToLobby();
+  }
+  backToLobby() {
+    this.stopTimer(); this.game = null; this.phase = 'lobby';
+    for (const q of this.players.values()) { q.ready = false; q.last = null; }
+    this.bcast({ t: 'lobby' }); this.sendRoom();
+  }
+
+  // ------------------------------------------------------------------ relays
+  on_s(p, m) { m.id = p.id; p.last = m; this.bcast(m, p); }
+  on_ev(p, m) { m.id = p.id; this.bcast(m, p); }
+  on_to(p, m) { const q = this.players.get(m.to); if (q) { m.from = p.id; send(q.sock, m); } }
+  on_npc(p, m) { if (p.id === this.hostId) this.bcast(m, p); }
+  on_ping(p, m) { send(p.sock, { t: 'pong', c: m.c, s: this.now() }); }
+
+  // ------------------------------------------------------------------ hide and seek
+  get hiding() { const g = this.game; return g?.mode === 'hide' ? g : null; }
+  role(id) { const g = this.hiding; if (!g) return null; return g.seekers.has(id) ? 'seeker' : g.caught.has(id) ? 'caught' : 'hider'; }
+  toStage(stage) {
+    const g = this.hiding; if (!g) return;
+    g.stage = stage; g.endsAt = this.now() + HIDE[stage] * 1000;
+    this.bcast({ t: 'stage', stage, endsAt: g.endsAt, seekers: [...g.seekers], caught: [...g.caught], seekerType: g.seekerType });
+  }
+  startTimer() { this.stopTimer(); this.timer = setInterval(() => this.tick(), 500); }
+  stopTimer() { if (this.timer) clearInterval(this.timer); this.timer = null; }
+  tick() {
+    const g = this.hiding; if (!g || this.now() < g.endsAt) return;
+    if (g.stage === 'pick') {                    // Mutty didn't get anyone in time: pick at random
+      const pool = [...this.players.keys()].filter((id) => !g.seekers.has(id));
+      while (g.seekers.size < g.want && pool.length) g.seekers.add(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+      this.toStage('hide');
+    } else if (g.stage === 'hide') this.toStage('seek');
+    else if (g.stage === 'seek') this.finish('hiders');
+    else if (g.stage === 'end') this.backToLobby();
+  }
+  on_items(p, m) {
+    const g = this.hiding; if (!g || p.id !== this.hostId || !Array.isArray(m.list)) return;
+    g.items = new Map(m.list.slice(0, 200).map((it) => [it.id, { ...it, by: null }]));
+    this.bcast({ t: 'items', list: [...g.items.values()] }, p);
+  }
+  on_claim(p, m) {
+    const g = this.hiding; const it = g?.items.get(m.item);
+    if (!it || it.by != null || this.role(p.id) === 'caught') return;
+    it.by = p.id; this.bcast({ t: 'claimed', item: it.id, id: p.id });
+  }
+  on_seeker(p, m) {
+    const g = this.hiding; if (!g || g.stage !== 'pick' || p.id !== this.hostId || !this.players.has(m.id) || g.seekers.has(m.id)) return;
+    g.seekers.add(m.id);
+    this.bcast({ t: 'picked', id: m.id });
+    if (g.seekers.size >= g.want || g.seekers.size >= this.players.size - 1) this.toStage('hide');
+  }
+  on_catch(p, m) {
+    const g = this.hiding; if (!g || g.stage !== 'seek') return;
+    const target = m.target, byNpc = m.by === 'npc';
+    if (!this.players.has(target) || this.role(target) !== 'hider') return;
+    if (byNpc ? p.id !== this.hostId || g.seekerType === 'players' : this.role(p.id) !== 'seeker') return;
+    this.catchPlayer(target, byNpc ? 'npc' : p.id);
+  }
+  catchPlayer(target, by) {
+    const g = this.hiding;
+    for (const [cup, who] of g.cups) if (who === target) { g.cups.delete(cup); this.bcast({ t: 'cup', id: cup, who: null }); }
+    if (g.seekerType === 'infected') g.seekers.add(target); else g.caught.add(target);
+    g.catches.push({ target, by, at: g.endsAt - this.now() });
+    this.bcast({ t: 'caught', id: target, by, infected: g.seekerType === 'infected', seekers: [...g.seekers], caught: [...g.caught] });
+    if (this.hidersLeft() === 0) this.finish('seekers');
+  }
+  hidersLeft() { let n = 0; for (const id of this.players.keys()) if (this.role(id) === 'hider') n++; return n; }
+  on_cup(p, m) {
+    const g = this.hiding; if (!g || typeof m.id !== 'string') return;
+    const who = g.cups.get(m.id);
+    if (m.in) {
+      if (this.role(p.id) !== 'hider' || (who != null && who !== p.id)) return send(p.sock, { t: 'cup', id: m.id, who: who ?? null, denied: true });
+      for (const [cup, w] of g.cups) if (w === p.id && cup !== m.id) { g.cups.delete(cup); this.bcast({ t: 'cup', id: cup, who: null }); }
+      g.cups.set(m.id, p.id); this.bcast({ t: 'cup', id: m.id, who: p.id });
+    } else if (who === p.id) { g.cups.delete(m.id); this.bcast({ t: 'cup', id: m.id, who: null }); }
+  }
+  finish(winner) {
+    const g = this.hiding; if (!g || g.stage === 'end') return;
+    const survivors = [...this.players.keys()].filter((id) => this.role(id) === 'hider');
+    this.bcast({ t: 'end', winner, survivors, seekers: [...g.seekers], caught: [...g.caught], catches: g.catches });
+    this.toStage('end');
+  }
+  onLeaveInGame(id) {
+    const g = this.hiding; if (!g) return;
+    for (const [cup, who] of g.cups) if (who === id) { g.cups.delete(cup); this.bcast({ t: 'cup', id: cup, who: null }); }
+    g.seekers.delete(id); g.caught.delete(id);
+    if (g.stage === 'seek' || g.stage === 'hide') {
+      const seekersLeft = g.seekers.size > 0 || g.seekerType === 'npc' || g.seekerType === 'both' || g.seekerType === 'infected';
+      if (!seekersLeft) this.finish('hiders');
+      else if (this.hidersLeft() === 0) this.finish('seekers');
+    }
+  }
+
+  // ------------------------------------------------------------------ send
+  bcast(m, except = null) { const s = JSON.stringify(m); for (const p of this.players.values()) if (p !== except) safeSend(p.sock, s); }
+}
+function send(sock, m) { safeSend(sock, JSON.stringify(m)); }
+function safeSend(sock, s) { try { sock.send(s); } catch { /* closed */ } }
+function clean(s) { return String(s ?? '').replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, 16); }
+function clampMax(mode, n) { const cap = MODES[mode]?.max ?? 3; return Math.max(1, Math.min(cap, Math.floor(Number(n) || cap))); }

@@ -11,6 +11,11 @@
     "three-mesh-bvh": "^0.8.3"
   },
   "scripts": {
-    "build": "node tools/build-web.mjs"
+    "build": "node tools/build-web.mjs",
+    "deploy": "npm run build && npx wrangler deploy",
+    "dev": "node tools/serve.mjs"
+  },
+  "devDependencies": {
+    "ws": "^8.23.1"
   }
 }

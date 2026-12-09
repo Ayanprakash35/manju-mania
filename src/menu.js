@@ -34,6 +34,7 @@ export class Menu {
     ];
     return [
       { t: 'New game', go: () => this.h.newGame(), off: !this.ready },
+      { t: 'Multiplayer', go: () => this.h.multiplayer?.(), off: !this.ready },
       { t: 'How to play', go: () => this.h.howTo?.() },
       { t: 'Controls', go: () => this.show('controls') },
       { t: 'Settings', go: () => this.show('settings') },
