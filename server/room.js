@@ -9,7 +9,7 @@
 // Messages are JSON objects with a type `t`. Client → server:
 //   hi {name, create, mode, max}      first message; create=true makes the room (fails if it already exists)
 //   set {name?, ready?, slot?}        your lobby entry
-//   cfg {mode?, max?}                 host, in the lobby
+//   cfg {max}                         host, in the lobby (the mode is set at create and never changes)
 //   vote {v}                          hide and seek seeker type: npc | players | both | infected
 //   start                             host
 //   s {...}                           your state (position etc.), relayed to everyone else as {t:'s', id, ...}
@@ -126,8 +126,8 @@ export class Room {
   }
   on_cfg(p, m) {
     if (p.id !== this.hostId || this.phase !== 'lobby') return;
-    if (MODES[m.mode]) { this.settings.mode = m.mode; this.settings.max = clampMax(m.mode, m.max ?? this.settings.max); }
-    else if (m.max != null) this.settings.max = clampMax(this.settings.mode, m.max);
+    // the game mode is fixed when the room is made (create → pick a mode); only the player count changes
+    if (m.max != null) this.settings.max = Math.max(this.players.size, clampMax(this.settings.mode, m.max));
     this.settings.max = Math.max(this.settings.max, this.players.size);
     this.sendRoom();
   }

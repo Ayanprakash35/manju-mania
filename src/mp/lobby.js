@@ -40,20 +40,46 @@ export class Lobby {
     const r = this.net.room;
     if (this.screen === 'room' && r) return this.renderRoom(r);
     if (this.screen === 'starting') return this.renderStarting();
+    if (this.screen === 'create') return this.renderCreate();
+    if (this.screen === 'join') return this.renderJoin();
     this.screen = 'home';
-    const m = MODES[this.mode];
+    // first: create or join
     this.el.innerHTML = `<div class="box">
       <h2>MULTIPLAYER</h2>
-      <label class="row"><span class="k">your name</span><input name="name" maxlength="16" placeholder="who are you?" value="${esc(this.name)}" autocomplete="off" spellcheck="false"></label>
-      <div class="sec">CREATE A ROOM</div>
-      <div class="modes">${Object.entries(MODES).map(([k, v]) => `<button data-mode="${k}" class="${k === this.mode ? 'on' : ''}"><b>${v.title}</b><small>${v.sub}</small></button>`).join('')}</div>
-      <div class="row"><span class="k">players</span><span class="step"><button data-max="-1">-</button><b>${this.max}</b><button data-max="1">+</button></span><span class="dim">max ${m.max}</span></div>
-      <button class="go" data-act="create" ${this.busy ? 'disabled' : ''}>&gt; create room</button>
-      <div class="sec">JOIN A ROOM</div>
-      <div class="row"><input name="code" maxlength="6" placeholder="CODE" class="code" autocomplete="off" spellcheck="false"><button class="go" data-act="join" ${this.busy ? 'disabled' : ''}>&gt; join</button></div>
+      <div class="modes">
+        <button data-act="tocreate"><b>Create a room</b><small>pick a game mode, then share the code.</small></button>
+        <button data-act="tojoin"><b>Join a room</b><small>you need a friend's room code.</small></button>
+      </div>
       <p class="err">${esc(this.err)}</p>
       <button class="back" data-act="back">back</button>
     </div>`;
+  }
+  // create: the game mode (fixed once the room exists) and how many players, then the room
+  renderCreate() {
+    const m = MODES[this.mode];
+    this.el.innerHTML = `<div class="box">
+      <h2>CREATE A ROOM</h2>
+      ${this.name ? `<p class="dim">playing as <b>${esc(this.name)}</b></p>` : `<label class="row"><span class="k">your name</span><input name="name" maxlength="16" placeholder="who are you?" autocomplete="off" spellcheck="false"></label>`}
+      <div class="sec">GAME MODE</div>
+      <div class="modes">${Object.entries(MODES).map(([k, v]) => `<button data-mode="${k}" class="${k === this.mode ? 'on' : ''}"><b>${v.title}</b><small>${v.sub}</small></button>`).join('')}</div>
+      <div class="row"><span class="k">players</span><span class="step"><button data-max="-1">-</button><b>${this.max}</b><button data-max="1">+</button></span><span class="dim">max ${m.max}</span></div>
+      <p class="dim">the game mode can't be changed once the room is made.</p>
+      <button class="go" data-act="create" ${this.busy ? 'disabled' : ''}>&gt; create room</button>
+      <p class="err">${esc(this.err)}</p>
+      <button class="back" data-act="back">back</button>
+    </div>`;
+  }
+  // join: just your name and the code
+  renderJoin() {
+    this.el.innerHTML = `<div class="box">
+      <h2>JOIN A ROOM</h2>
+      <label class="row"><span class="k">your name</span><input name="name" maxlength="16" placeholder="who are you?" value="${esc(this.name)}" autocomplete="off" spellcheck="false"></label>
+      <label class="row"><span class="k">room code</span><input name="code" maxlength="6" placeholder="CODE" class="code" value="${esc(this.codeVal || '')}" autocomplete="off" spellcheck="false"></label>
+      <button class="go" data-act="join" ${this.busy ? 'disabled' : ''}>&gt; join</button>
+      <p class="err">${esc(this.err)}</p>
+      <button class="back" data-act="back">back</button>
+    </div>`;
+    setTimeout(() => this.el.querySelector(this.name ? 'input[name=code]' : 'input[name=name]')?.focus(), 30);
   }
   renderRoom(r) {
     const me = this.net.id, host = r.hostId === me, s = r.settings, m = MODES[s.mode];
@@ -66,7 +92,7 @@ export class Lobby {
     this.el.innerHTML = `<div class="box room">
       <h2>ROOM <button class="codebig" data-act="copy" title="copy">${esc(r.code)}</button></h2>
       <p class="dim share">give your friends this code.  multiplayer &gt; join.</p>
-      <div class="row"><span class="k">mode</span>${host ? Object.entries(MODES).map(([k, v]) => `<button class="pill ${k === s.mode ? 'on' : ''}" data-cfgmode="${k}">${v.title}</button>`).join('') : `<b>${m.title}</b>`}
+      <div class="row"><span class="k">mode</span><b>${m.title}</b>
         <span class="k sp">players</span>${host ? `<span class="step"><button data-cfgmax="-1">-</button><b>${s.max}</b><button data-cfgmax="1">+</button></span>` : `<b>${s.max}</b>`}</div>
       <ul class="plist">${players}${empty}</ul>
       ${votes}
@@ -88,13 +114,14 @@ export class Lobby {
     this.o.tick?.();
     const net = this.net, nameEl = this.el.querySelector('input[name=name]');
     if (nameEl) this.name = nameEl.value.trim();
+    const codeEl = this.el.querySelector('input[name=code]'); if (codeEl) this.codeVal = codeEl.value.trim().toUpperCase();
     if (b.dataset.mode) { this.mode = b.dataset.mode; this.max = MODES[this.mode].max; this.render(); return; }
     if (b.dataset.max) { this.max = Math.max(1, Math.min(MODES[this.mode].max, this.max + Number(b.dataset.max))); this.render(); return; }
-    if (b.dataset.cfgmode) { net.send({ t: 'cfg', mode: b.dataset.cfgmode, max: MODES[b.dataset.cfgmode].max }); return; }
     if (b.dataset.cfgmax) { net.send({ t: 'cfg', max: net.room.settings.max + Number(b.dataset.cfgmax) }); return; }
     if (b.dataset.vote) { net.send({ t: 'vote', v: b.dataset.vote }); return; }
     const act = b.dataset.act;
     if (act === 'back') return this.back();
+    if (act === 'tocreate' || act === 'tojoin') { this.err = ''; this.screen = act === 'tocreate' ? 'create' : 'join'; this.render(); return; }
     if (act === 'create') {
       if (!this.needName()) return;
       await this.attempt(() => net.create(this.name, this.mode, this.max));
@@ -118,5 +145,9 @@ export class Lobby {
     try { await fn(); this.screen = 'room'; } catch (e) { this.err = e.message || 'Something went wrong.'; }
     this.busy = false; this.render();
   }
-  back() { if (this.screen === 'starting' || (this.screen === 'room' && this.net.connected)) return; this.hide(); this.o.onClose?.(); }
+  back() {
+    if (this.screen === 'starting' || (this.screen === 'room' && this.net.connected)) return;
+    if (this.screen === 'create' || this.screen === 'join') { this.err = ''; this.screen = 'home'; this.render(); return; }   // back to create / join
+    this.hide(); this.o.onClose?.();
+  }
 }
