@@ -26,6 +26,8 @@ import { Finale } from './finale.js';
 import { DeathScreen } from './deathscreen.js';
 import { Multiplayer } from './mp/multiplayer.js';
 import { HideSeek } from './mp/hideseek.js';
+import { Run, showBoard } from './run.js';
+import { getName, askName } from './profile.js';
 
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
@@ -168,11 +170,18 @@ const applySaturation = () => { renderer.domElement.style.filter = Math.abs(satu
 applySaturation();
 const menu = new Menu({
   // New game shows the guide first (unless you ticked it off); its Start button is the click that locks the pointer
-  newGame: () => { if (!ready) return; const go = () => { audio.start(); controls.lock(); fresh = true; }; if (briefing.skip) go(); else briefing.show('new', go); },   // play starts once the pointer is locked
+  newGame: () => {
+    if (!ready) return;
+    const go = () => { audio.start(); controls.lock(); fresh = true; };
+    const begin = () => { if (briefing.skip) go(); else briefing.show('new', go); };
+    if (getName()) begin(); else askName({ title: 'your name', sub: 'for the leaderboard (and multiplayer).  you can change it from the menu.', onDone: () => { menu.render(); begin(); } });   // asked once
+  },
+  leaderboard: () => showBoard(),
+  name: () => askName({ onDone: () => menu.render() }),   // play starts once the pointer is locked
   howTo: () => briefing.show('view'),
   multiplayer: () => { if (ready) mp.open(); },
   resume: () => { audio.start(); controls.lock(); },
-  quit: () => { hs.reset(); mp.leave(); story.quit(); finale.reset(); state = 'menu'; menu.open('title'); document.body.classList.add('inmenu'); flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); },
+  quit: () => { hs.reset(); run.stop(); mp.leave(); story.quit(); finale.reset(); state = 'menu'; menu.open('title'); document.body.classList.add('inmenu'); flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); },
   setRetro: (v) => retro.setEnabled(v), retro: () => retro.enabled,
   setSound: (v) => audio.setMuted(!v), sound: () => !audio.muted,
   saturation: () => saturation,
@@ -183,7 +192,7 @@ const menu = new Menu({
 // first interaction anywhere on the title screen starts the ambience (browsers block audio before that)
 addEventListener('pointerdown', () => audio.start(), { once: true });
 controls.addEventListener('lock', () => {
-  if (fresh) { finale.reset(); lives = LIVES; renderLives(); respawn(); torchOn = true; fresh = false; stamina = 1; exhausted = false; manju.state = 'off'; manju.alert = 0; manjuGrace = 40; health.reset(); mutty.reset(); zoya.reset(); charGrace = 34; charSpawnT = 0; story.newGame(); if (mp.inMatch) mpBegin(); }
+  if (fresh) { finale.reset(); lives = LIVES; renderLives(); respawn(); torchOn = true; fresh = false; stamina = 1; exhausted = false; manju.state = 'off'; manju.alert = 0; manjuGrace = 40; health.reset(); mutty.reset(); zoya.reset(); charGrace = 34; charSpawnT = 0; story.newGame(); run.start(!mp.inMatch); if (mp.inMatch) mpBegin(); }
   menu.close(); document.body.classList.remove('inmenu'); state = 'play';
 });
 document.addEventListener('pointerlockerror', () => {
@@ -575,7 +584,7 @@ function startOver() {
 }
 const deadProfileEl = document.getElementById('deadprofile');
 document.getElementById('deadbook').addEventListener('click', () => book.open(killedBy || undefined));
-const quitToMenu = (keepRoom) => { hs.reset(); if (keepRoom !== true) mp.leave(); story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
+const quitToMenu = (keepRoom) => { hs.reset(); run.stop(); if (keepRoom !== true) mp.leave(); story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
 // ---------------- multiplayer (src/mp/): lobby, rooms, the other players
 const mpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 let mpMode = null;                                       // 'friends' | 'hide' while a match runs
@@ -590,6 +599,7 @@ const mp = new Multiplayer({
 window.__mp = mp;                                        // for testing from the console
 const hs = new HideSeek({ mp, scene, camera, audio, story, retro, chars: () => ({ manju, mutty, zoya }), nav: () => nav, getCollider: () => collider, feet: feetPos, setTorch: (v) => { torchOn = v; } });
 window.__hs = hs;
+const run = new Run(); window.__run = run;
 // hide and seek: no story; everyone starts in the main courtyard and the NPCs stay away until the rules say so
 function mpBegin() {
   if (mpMode !== 'hide') return;
@@ -900,6 +910,9 @@ function frame() {
       hs.decorate(local); mp.update(rawDt, local);
       hs.update(rawDt, { feet: f });                   // may move the camera (almirah, under a bed, spectating)
     }
+    // single player: the run timer (only time spent playing counts; the console or a cheat makes the run unranked)
+    run.tick(rawDt, state === 'play', !!(devcon?.open || flying || cheat.god || cheat.frozen || cheat.speed !== 1 || cheat.timeScale !== 1));
+    if (finale.phase === 'sleep') run.finish(LIVES - lives);
     if (state === 'caught') caughtUpdate(rawDt);
     const threat = (state === 'play' || state === 'caught') ? Math.max(manju.alert, mutty.alert) : 0;
     const prox = state === 'play' ? Math.max(manju.prox, mutty.prox) : 0;

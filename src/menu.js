@@ -1,6 +1,8 @@
 // Title / pause menu: glitched wordmark (canvas), menu list with keyboard + mouse, side panels.
 // The live 3D scene behind it is driven by main.js (menuCamera + random torch).
 
+import { getName } from './profile.js';
+
 const TITLE = ['MANJU', 'MANIA'];
 
 export class Menu {
@@ -35,6 +37,8 @@ export class Menu {
     return [
       { t: 'New game', go: () => this.h.newGame(), off: !this.ready },
       { t: 'Multiplayer', go: () => this.h.multiplayer?.(), off: !this.ready },
+      { t: 'Leaderboard', go: () => this.h.leaderboard?.() },
+      { t: getName() ? `Name: ${getName()}` : 'Your name', go: () => this.h.name?.() },
       { t: 'How to play', go: () => this.h.howTo?.() },
       { t: 'Controls', go: () => this.show('controls') },
       { t: 'Settings', go: () => this.show('settings') },

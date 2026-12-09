@@ -405,8 +405,13 @@ body.mphide #hsinv { display: flex; }
 #hsblind { position: fixed; inset: 0; background: #000; z-index: 8; display: none; align-items: center; justify-content: center; text-align: center; font-family: var(--pix); color: #efe9dc; pointer-events: none; }
 body.mphide.hs-blind #hsblind { display: flex; }
 #hsblind h2 { font: 44px/1 var(--pix); letter-spacing: 4px; margin: 0; } #hsblind p { font-size: 22px; opacity: .7; } #hsblind .cd { font: 96px/1 var(--pix); color: #c4231b; }
-#hscup { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: none; background: linear-gradient(90deg, #000 0 45%, rgba(0,0,0,.55) 47%, transparent 49% 51%, rgba(0,0,0,.55) 53%, #000 55%); }   /* peeking through the gap between the doors */
+/* inside an almirah: the two steel doors, a crack of light between them; peeking slides the crack across */
+#hscup { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: none; --px: 0vw; overflow: hidden; }
 body.mphide.hs-cup #hscup { display: block; }
+#hscup i { position: absolute; top: -5vh; bottom: -5vh; width: 80vw; background: linear-gradient(90deg, #07090a, #111719 70%, #1c2427 96%, #2f3a3e); box-shadow: inset 0 0 60px #000; }
+#hscup i.dl { right: calc(50% + 3.2vw + var(--px)); }
+#hscup i.dr { left: calc(50% + 3.2vw - var(--px)); transform: scaleX(-1); }
+#hscup::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 30% 60% at 50% 50%, transparent 40%, rgba(0,0,0,.75)); }
 #hscup span { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); font: 20px/1 var(--pix); color: #aaa; }
 #hsspec { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 6; pointer-events: none; display: none; text-align: center; font-family: var(--pix); color: #efe9dc; text-shadow: 0 2px 0 #000; }
 body.mphide.hs-spec #hsspec { display: block; }
@@ -423,3 +428,23 @@ body.hs-invis canvas { filter: saturate(.3) hue-rotate(200deg); }
 #hsend li { display: flex; justify-content: space-between; gap: 20px; border-bottom: 1px solid #333; padding: 3px 0; }
 #hsend .dim { opacity: .6; font-size: 17px; }
 #hshud[hidden] { display: none; }
+/* single player: run timer and leaderboard (src/run.js), name prompt (src/profile.js) */
+#runtimer { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6; pointer-events: none; font: 26px/1 var(--pix); color: var(--bone, #efe9dc); text-shadow: 0 2px 0 #000; opacity: .8; letter-spacing: 1px; }
+#runtimer[hidden], body.inmenu #runtimer, body.cut #runtimer { display: none; }
+#runtimer.unranked { color: #9a9a9a; } #runtimer.unranked::after { content: " (unranked)"; font-size: 16px; }
+#runtimer.done { color: #5ade6a; }
+#ending .runres { font: 24px/1.3 var(--pix); color: var(--bone, #efe9dc); margin: 6px 0 14px; } #ending .runres b { color: #5ade6a; font-weight: normal; }
+#nameask, #board { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.85); color: #fff; font: 24px/1.2 var(--pix); }
+#nameask .box, #board .box { width: min(560px, 92vw); max-height: 92vh; overflow-y: auto; background: #000; border: 4px solid #fff; padding: 20px 26px; box-sizing: border-box; }
+#nameask h2, #board h2 { font: 42px/1 var(--pix); letter-spacing: 3px; margin: 0 0 8px; }
+#nameask p, #board .sub, #board .mine { color: var(--dim, #8a8a8a); margin: 6px 0 12px; font-size: 20px; }
+#nameask input { width: 100%; box-sizing: border-box; font: 28px/1 var(--pix); color: #fff; background: #111; border: 3px solid #fff; padding: 6px 10px; outline: none; }
+#nameask input:focus { border-color: var(--amber, #ffb43a); }
+#nameask .row { display: flex; gap: 22px; margin-top: 14px; }
+#nameask button, #board button { all: unset; cursor: pointer; font: 26px/1 var(--pix); color: #fff; border-bottom: 3px solid transparent; }
+#nameask button:hover, #board button:hover { border-color: var(--amber, #ffb43a); color: var(--amber, #ffb43a); }
+#nameask .err { color: #ff5a4a; min-height: 1em; }
+#board ol { list-style: none; padding: 0; margin: 0 0 8px; }
+#board li { display: grid; grid-template-columns: 36px 1fr auto 130px; gap: 10px; padding: 4px 0; border-bottom: 1px solid #222; font-size: 22px; }
+#board li .n { color: var(--dim, #8a8a8a); } #board li .t { color: #5ade6a; } #board li .d { color: var(--dim, #8a8a8a); font-size: 18px; text-align: right; }
+#board li.me { color: var(--amber, #ffb43a); } #board li.dim { display: block; color: var(--dim, #8a8a8a); }

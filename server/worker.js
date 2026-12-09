@@ -17,25 +17,51 @@ export default {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
       return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
     }
-    if (url.pathname === '/api/scores') return env.SCORES.get(env.SCORES.idFromName('global')).fetch(req);
+    if (url.pathname === '/api/scores') {
+      if (req.method !== 'GET') return env.SCORES.get(env.SCORES.idFromName('global')).fetch(req);
+      // reads are cached at the edge for 30 s, so opening the leaderboard rarely touches the Durable Object
+      const cache = caches.default, key = new Request(url.origin + '/api/scores');
+      let res = await cache.match(key);
+      if (!res) { res = await env.SCORES.get(env.SCORES.idFromName('global')).fetch(req); if (res.ok) { res = new Response(res.body, res); res.headers.set('cache-control', 'public, max-age=30'); await cache.put(key, res.clone()); } }
+      return res;
+    }
     return env.ASSETS.fetch(req);
   },
 };
 
+// One room. Uses the WebSocket Hibernation API: while nobody sends anything (a quiet lobby) Cloudflare can evict the
+// object from memory and stop billing its time, and the next message wakes it, rebuilt from what each socket keeps
+// (Room.persist / restore). The lobby's keep-alive is a plain "ping" answered by Cloudflare itself without waking it.
 export class RoomDO extends DurableObject {
-  constructor(ctx, env) { super(ctx, env); this.room = null; }
+  constructor(ctx, env) {
+    super(ctx, env); this.room = null; this.socks = new WeakMap();
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+  sock(ws) {
+    let s = this.socks.get(ws);
+    if (!s) { s = { ws, send: (m) => ws.send(m), close: () => ws.close() }; this.socks.set(ws, s); }
+    return s;
+  }
+  load(code) {
+    if (this.room) return this.room;
+    const all = this.ctx.getWebSockets().map((ws) => [this.sock(ws), ws.deserializeAttachment()]);
+    code ||= all.find(([, a]) => a?.meta)?.[1].meta.code || 'ROOM';
+    const room = this.room = new Room(code);
+    room.restore(all);
+    room.onDirty = () => { for (const [s, saved] of room.persist()) try { s.ws.serializeAttachment(saved); } catch { /* closed */ } };
+    return room;
+  }
   async fetch(req) {
     const code = new URL(req.url).pathname.split('/').pop().toUpperCase();
-    this.room ||= new Room(code);
+    const room = this.load(code);
     const { 0: client, 1: server } = new WebSocketPair();
-    server.accept();
-    const sock = { send: (s) => server.send(s), close: () => server.close() };
-    this.room.open(sock);
-    server.addEventListener('message', (e) => this.room.message(sock, typeof e.data === 'string' ? e.data : ''));
-    const bye = () => this.room.close(sock);
-    server.addEventListener('close', bye); server.addEventListener('error', bye);
+    this.ctx.acceptWebSocket(server);
+    room.open(this.sock(server));
     return new Response(null, { status: 101, webSocket: client });
   }
+  webSocketMessage(ws, msg) { if (typeof msg === 'string') this.load().message(this.sock(ws), msg); }
+  webSocketClose(ws) { this.load().close(this.sock(ws)); try { ws.close(); } catch { /* already closed */ } }
+  webSocketError(ws) { this.load().close(this.sock(ws)); }
 }
 
 export class BoardDO extends DurableObject {

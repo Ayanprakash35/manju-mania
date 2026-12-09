@@ -28,6 +28,7 @@
 export const MODES = { friends: { max: 3 }, hide: { max: 12 } };
 export const HIDE = { pick: 45, hide: 30, seek: 7 * 60, end: 14 };      // seconds per stage (pick is a fallback cap)
 const SLOTS = 12;
+const RELAY = new Set(['s', 'ev', 'to', 'npc', 'ping']);   // relayed as they come; nothing to save
 
 export class Room {
   constructor(code, clock = () => Date.now()) {
@@ -51,15 +52,16 @@ export class Room {
     if (this.empty) { this.stopTimer(); this.game = null; this.phase = 'lobby'; this.created = false; return; }
     if (this.hostId === id) { this.hostId = [...this.players.keys()][0]; this.bcast({ t: 'host', id: this.hostId }); }
     if (this.game) this.onLeaveInGame(id);
-    this.sendRoom();
+    this.sendRoom(); this.onDirty?.();
   }
   message(sock, raw) {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string') return;
     const id = this.socks.get(sock);
-    if (id == null) { if (m.t === 'hi') this.hello(sock, m); return; }
+    if (id == null) { if (m.t === 'hi') { this.hello(sock, m); this.onDirty?.(); } return; }
     const p = this.players.get(id); if (!p) return;
     const fn = this[`on_${m.t}`]; if (fn) fn.call(this, p, m);
+    if (!RELAY.has(m.t)) this.onDirty?.();
   }
   hello(sock, m) {
     const name = clean(m.name) || 'player';
@@ -81,6 +83,28 @@ export class Room {
     // catch the newcomer up on where everyone is
     for (const q of this.players.values()) if (q !== p && q.last) send(sock, { ...q.last, t: 's', id: q.id });
     this.sendRoom();
+  }
+
+  // ------------------------------------------------------------------ sleeping (Cloudflare hibernation)
+  // A quiet lobby gets put to sleep by Cloudflare (the free plan bills a room's time awake) and its memory is gone;
+  // what it needs to wake up again is kept on each player's socket. persist() → [[sock, saved]] whenever something
+  // changes (room.onDirty); restore([[sock, saved | null]]) rebuilds it. A match in progress never sleeps (the stage
+  // timer keeps it awake) and if it's lost anyway, everyone is back in the lobby.
+  persist() {
+    const g = this.game, meta = { code: this.code, created: this.created, nextId: this.nextId, hostId: this.hostId, settings: this.settings,
+      friends: g?.mode === 'friends' ? { seed: g.seed } : null };
+    return [...this.players.values()].map((p) => [p.sock, { meta, p: { id: p.id, name: p.name, slot: p.slot, ready: p.ready, vote: p.vote, joined: p.joined } }]);
+  }
+  restore(entries) {
+    for (const [sock, saved] of entries) {
+      this.socks.set(sock, null);
+      if (!saved?.p) continue;
+      const { meta, p } = saved;
+      Object.assign(this, { created: meta.created, nextId: Math.max(this.nextId, meta.nextId), hostId: meta.hostId, settings: meta.settings });
+      if (meta.friends && !this.game) { this.game = { mode: 'friends', seed: meta.friends.seed }; this.phase = 'game'; }
+      this.players.set(p.id, { ...p, sock, last: null }); this.socks.set(sock, p.id);
+    }
+    if (this.players.size && !this.players.has(this.hostId)) this.hostId = [...this.players.keys()][0];
   }
 
   // ------------------------------------------------------------------ lobby

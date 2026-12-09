@@ -6,23 +6,62 @@ First-person horror game (work in progress) set in a hostel building, built from
 ./run.sh
 ```
 
+## Your name, run timer, leaderboard (src/profile.js, src/run.js)
+- **Name:** asked once, before your first New game (or Title menu → **Name**), kept in this browser; it's your name on
+  the leaderboard and in multiplayer rooms.
+- **Run timer:** a small clock at the top in single player, from New game until you're asleep in your bed. Only time
+  spent playing counts (not the pause menu, the death screen or the ending). Opening the console or using a cheat greys
+  it out and marks the run unranked.
+- **Leaderboard:** Title menu → **Leaderboard**: the 25 fastest finished runs, best time per name, with lives lost. A
+  finished run is sent at the ending, whose last card shows your time and place. Server side: `server/scores.js`
+  (locally kept in `scores.local.json`, not committed; online in a Durable Object, reads cached at the edge for 30 s).
+
 ## Multiplayer (src/mp/, server/)
-Title menu → **Multiplayer**: type a name, then **create a room** (Friends: the story together, up to 3; or Hide and
-seek, up to 12, seven minutes) or **join** one with its 4-character code. The room screen shows the code to share, who's
-in (each player slot has a signature colour), the host's mode / player-count settings, the hide and seek **seeker
-vote** (NPCs / Players / Both / Infected) and ready / start. When the host starts, everyone clicks in.
+Title menu → **Multiplayer**: **create a room** (Friends: the story together, up to 3; or Hide and seek, up to 12, seven
+minutes) or **join** one with its 4-character code. The room screen shows the code to share, who's in (each player slot
+has a signature colour), the host's mode / player-count settings, the hide and seek **seeker vote** (NPCs / Players /
+Both / Infected) and ready / start. When the host starts, everyone clicks in.
+- **Hide and seek** (`src/mp/hideseek.js`):
+  - **Who seeks:** with player seekers everyone starts in the main courtyard (no way out) and Mutty crawls after
+    people; whoever he bites first is the seeker (two with 7+ players). NPCs: Manju, Mutty and Zoya hunt, with the same
+    senses as in the story. Both: a player and the NPCs. Infected: the NPCs start, and whoever gets caught seeks too.
+  - **Stages:** 30 s to hide (seekers see a black "count to 30" screen and can't move), then 7:00 to seek, then the
+    results (who hid till the end, who caught how many) and back to the lobby. Timer, stage, your role and how many are
+    still hiding at the top.
+  - **Catching:** a seeker clicks a hider within reach, or opens the almirah they're in (E). Caught players watch the
+    others from behind (click / Space for the next one).
+  - **Almirahs:** every bedroom's two steel almirahs. E to get in / out, one person each, the doors creak loudly (the
+    NPCs come to look), 8 s before you can get in again, and after 15 s inside the seekers get a marker on it (again
+    every 10 s), which the NPCs come and pull open. Inside you look out through the crack between the doors and the
+    mouse peeks a little left / right / up / down.
+  - **Under a bed:** E next to a bed (whichever of bed / almirah you're looking at more directly). The NPCs can't see you
+    there; players can (you lie under it for everyone else).
+  - **Items** lie all over the building (none in the courtyard): walk over one to take it (up to 3), 1-3 to use.
+    Speed boost (6 s) and bear trap (anyone but its owner who steps on it is stuck 3 s) for everyone; invisible for 5 s
+    and the map (bottom left, M for big) for hiders; highlight (every hider's name through walls for 6 s) for seekers.
+  - **The host's browser runs the NPCs** and sends them to everyone; if the host leaves, the next player takes over
+    where they were. A paused host keeps them running.
 - **Server:** `server/room.js` is one room: the lobby, host hand-over, the vote, and for hide and seek the stages and
-  timer (courtyard pick → 30 s head start → 7:00 seek → results), who's a seeker or caught, first-come item pickups and
-  one-player cupboards. Position and actions are relayed between players (15 updates a second); the host's browser
-  will run the NPCs and relay them. Locally `./run.sh` runs it in `tools/serve.mjs` (game files + rooms on one port;
-  `HOST=0.0.0.0 ./run.sh` lets other devices on your wifi join); online it runs in a Cloudflare Durable Object per room
-  code (`server/worker.js`, `wrangler.toml`).
+  timer, who's a seeker or caught, first-come item pickups and one-player almirahs. Position and actions are relayed
+  between players. Locally `./run.sh` runs it in `tools/serve.mjs` (game files + rooms on one port; `HOST=0.0.0.0
+  ./run.sh` lets other devices on your wifi join; `HS_FAST=1` shortens the stages for testing); online it runs in a
+  Cloudflare Durable Object per room code (`server/worker.js`, `wrangler.toml`).
+- **Kept small for Cloudflare's free plan** (100,000 requests a day; Durable Objects bill each incoming WebSocket
+  message as 1/20 of a request, and the time a room is awake):
+  - you send your position at most 10 times a second and only when it changed (once a second standing still); the host
+    sends the NPCs ~7 times a second, only when they moved. A 7-minute match of 12 players is roughly 1,000-3,000
+    requests, so dozens of full matches a day fit;
+  - rooms use the WebSocket Hibernation API: a quiet lobby goes to sleep (no time billed) and wakes on the next message,
+    rebuilt from what each player's socket keeps; the lobby keep-alive is a bare "ping" Cloudflare answers itself
+    without waking the room; the clock-sync ping only runs in a match, every 25 s;
+  - the game's files are static assets, served without running the Worker at all (free and unlimited); only `/ws/…`
+    and `/api/scores` reach it. building.glb (20.7 MB) is under the 25 MiB per-file limit.
 - **Other players** (`src/mp/peers.js`): placeholder blocky students in their colour (a faint glow so they read in the
-  dark) with swinging limbs, crouch, a torch that lights the corridor (the three nearest), and an on-screen name tag in
-  their colour, hidden past 12 m or behind walls. The real player models (12 GLBs from the character pipeline) will
-  replace the placeholder through the same small body interface.
-- **Not done yet:** the hide and seek rules in-game (seeker pick, items, cupboards, catching, spectating, the HUD) and
-  the shared story for Friends (synced NPCs, items, switches, lives).
+  dark) with swinging limbs, crouch, a torch that lights the corridor (the three nearest), lying under a bed, and an
+  on-screen name tag in their colour (red for a seeker), hidden past 12 m or behind walls. The real player models (12
+  GLBs from the character pipeline) will replace the placeholder through the same small body interface.
+- **Not done yet:** the shared story for Friends (synced NPCs, items, switches, lives); for now everyone plays their
+  own story side by side and sees each other.
 - **Deploy** (once the domain is active on Cloudflare): `npx wrangler login` once, then `npm run deploy` (builds dist/
   and deploys to manjumania.ayan15.xyz).
 

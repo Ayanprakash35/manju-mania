@@ -56,7 +56,7 @@ server.on('upgrade', (req, socket, head) => {
     let room = rooms.get(code); if (!room) rooms.set(code, room = new Room(code));
     const sock = { send: (s) => ws.send(s), close: () => ws.close() };
     room.open(sock);
-    ws.on('message', (d) => room.message(sock, d.toString()));
+    ws.on('message', (d) => { const t = d.toString(); if (t === 'ping') ws.send('pong'); else room.message(sock, t); });   // 'ping': the lobby keep-alive (Cloudflare answers it)
     ws.on('close', () => { room.close(sock); if (room.empty) rooms.delete(code); });
   });
 });

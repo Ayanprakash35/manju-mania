@@ -65,6 +65,10 @@ export class HideSeek {
     n.on('npc', (m) => { if (this.active) this.npcState = m.l; });
     n.on('host', () => this.active && this.onHostChange());
     n.on('left', () => this.active && this.renderHud());
+    this.peek = { yaw: 0, pitch: 0 };
+    // what you can make out through the crack: a faint light in the room, on your screen only (made now so the light count never changes)
+    this.crackLight = new THREE.PointLight(0x9fb4c8, 0, 9, 1.2); o.scene.add(this.crackLight);
+    addEventListener('mousemove', (e) => { if (!this.cupIn || !document.pointerLockElement) return; const P = this.peek; P.yaw = THREE.MathUtils.clamp(P.yaw - e.movementX * 0.002, -0.45, 0.45); P.pitch = THREE.MathUtils.clamp(P.pitch - e.movementY * 0.002, -0.3, 0.25); });
     addEventListener('keydown', (e) => { if (this.active && !e.repeat && /^Digit[1-3]$/.test(e.code) && this.canAct) this.useItem(+e.code.slice(5) - 1); });
   }
 
@@ -78,6 +82,7 @@ export class HideSeek {
     document.body.classList.add('mphide');
     this.findFurniture();
     const S = this.o.story; S.have.laptop = false; S.mapBig = false; S.render?.();
+    S.pointToNotepad = () => {};                    // no story tips in this mode (put back in reset)
     const C = this.o.chars();
     for (const n of [C.manju, C.mutty, C.zoya]) { n.reset?.(); n.state = 'off'; if (n.root) n.root.visible = false; }
     C.manju.enabled = true;
@@ -86,12 +91,14 @@ export class HideSeek {
   }
   reset() {
     if (!this.active && !this.hud) return;
+    if (this.crackLight) this.crackLight.intensity = 0;
     this.active = false; document.body.classList.remove('mphide', 'hs-seeker', 'hs-blind', 'hs-cup', 'hs-spec');
     for (const it of this.items?.values() || []) this.o.scene.remove(it.obj);
     for (const t of this.traps?.values() || []) this.o.scene.remove(t.obj);
     this.items?.clear(); this.traps?.clear();
     this.hud.hidden = true; this.endEl.hidden = true; this.invEl.innerHTML = ''; this.markEl.innerHTML = '';
     if (this.o.story?.have) this.o.story.have.laptop = false;
+    if (this.o.story && Object.hasOwn(this.o.story, 'pointToNotepad')) delete this.o.story.pointToNotepad;
     this.mp.peers.forced = null;
   }
   get me() { return this.net.id; }
@@ -213,7 +220,7 @@ export class HideSeek {
     this.endEl = el('hsend', '');
     this.markEl = el('hsmarks', ''); this.markEl.hidden = false;
     el('hsblind', '<div><h2>COUNT TO 30</h2><p>they\'re hiding.</p><b class="cd"></b></div>').hidden = false;
-    el('hscup', '<span>in the almirah · E to get out</span>').hidden = false;
+    el('hscup', '<i class="dl"></i><i class="dr"></i><span>in the almirah · E to get out</span>').hidden = false;
     el('hsspec', '<span class="who"></span><small>click for the next player</small>').hidden = false;
   }
 
@@ -257,7 +264,16 @@ export class HideSeek {
   // the camera, where the player isn't simply standing
   camera() {
     const cam = this.o.camera;
-    if (this.cupIn) { const c = this.cupIn; cam.position.copy(c.front).addScaledVector(c.dir, -0.42).setY(c.floor + 1.5); cam.lookAt(cam.position.clone().add(c.dir)); return; }   // at the door crack
+    if (!this.cupIn) this.crackLight.intensity = 0;
+    if (this.cupIn) {        // your eye at the crack between the two doors; the mouse peeks a little left / right / up / down
+      const c = this.cupIn, side = V(-c.dir.z, 0, c.dir.x);
+      cam.position.copy(c.front).addScaledVector(c.dir, -0.43).setY(c.floor + 1.5);
+      const look = c.dir.clone().applyAxisAngle(V(0, 1, 0), this.peek.yaw); look.y = Math.tan(this.peek.pitch);
+      cam.lookAt(cam.position.clone().add(look));
+      this.crackLight.position.copy(c.front).addScaledVector(c.dir, 1.6).setY(c.floor + 1.7); this.crackLight.intensity = 2.2;
+      document.getElementById('hscup').style.setProperty('--px', `${(-this.peek.yaw / 0.45 * 18).toFixed(1)}vw`);
+      return;
+    }
     if (this.under) { const b = this.under; cam.position.copy(b.c).setY(b.c.y + 0.2); cam.lookAt(cam.position.clone().add(b.out)); return; }
     if (this.role === 'caught') {
       const p = this.mp.peers.get(this.spec);
@@ -307,13 +323,30 @@ export class HideSeek {
     if (this.cupIn) { this.exitCup(); return true; }
     if (this.under) { this.exitUnder(); return true; }
     const feet = this.o.feet(), cam = this.o.camera, dir = V(); cam.getWorldDirection(dir);
-    // a cupboard in front of you
-    let cup = null, cd = 1.4;
+    // whatever you're looking at more directly: an almirah in front of you, or (hiders) a bed beside you
+    let cup = null, cupScore = 0.3, cd = 1.4;
     for (const c of this.cupList) {
       if (Math.abs(c.floor - feet.y) > 1.0) continue;
       const d = Math.hypot(c.front.x - feet.x, c.front.z - feet.z); if (d > cd) continue;
-      const to = c.c.clone().sub(cam.position).normalize(); if (to.dot(dir) < 0.3) continue;
-      cup = c; cd = d;
+      const k = c.c.clone().sub(cam.position).normalize().dot(dir); if (k < 0.3) continue;
+      cup = c; cd = d; cupScore = k;
+    }
+    let bed = null, bedScore = 0.2;
+    if (!this.isSeeker) {
+      for (const b of this.bedList) {
+        const [x0, , z0, x1, y1, z1] = b.box;
+        if (Math.abs(b.c.y - feet.y) > 0.8) continue;
+        const dx = Math.max(x0 - feet.x, 0, feet.x - x1), dz = Math.max(z0 - feet.z, 0, feet.z - z1);
+        if (Math.hypot(dx, dz) > 0.75) continue;
+        const k = V((x0 + x1) / 2, y1, (z0 + z1) / 2).sub(cam.position).normalize().dot(dir);
+        if (k > bedScore) { bed = b; bedScore = k; }
+      }
+    }
+    if (bed && (!cup || bedScore > cupScore)) {
+      const b = bed, out = b.long === 'x' ? V(0, 0, Math.sign(feet.z - b.c.z) || 1) : V(Math.sign(feet.x - b.c.x) || 1, 0, 0);
+      this.under = { ...b, out, yaw: b.long === 'x' ? Math.PI / 2 : 0 };
+      this.o.audio.footstep?.(false); this.o.story.toast('under the bed', 'the NPCs can\'t see you here.  players can.  E to get out');
+      return true;
     }
     if (cup) {
       if (this.isSeeker) {
@@ -326,26 +359,13 @@ export class HideSeek {
       this.pendingCup = cup.id; this.net.send({ t: 'cup', id: cup.id, in: true });
       return true;
     }
-    // a bed next to you
-    if (!this.isSeeker) {
-      for (const b of this.bedList) {
-        const [x0, , z0, x1, , z1] = b.box;
-        if (Math.abs(b.c.y - feet.y) > 0.8) continue;
-        const dx = Math.max(x0 - feet.x, 0, feet.x - x1), dz = Math.max(z0 - feet.z, 0, feet.z - z1);
-        if (Math.hypot(dx, dz) > 0.75) continue;
-        const out = b.long === 'x' ? V(0, 0, Math.sign(feet.z - b.c.z) || 1) : V(Math.sign(feet.x - b.c.x) || 1, 0, 0);
-        this.under = { ...b, out, yaw: b.long === 'x' ? Math.PI / 2 : 0 };
-        this.o.audio.footstep?.(false); this.o.story.toast('under the bed', 'the NPCs can\'t see you here.  players can.  E to get out');
-        return true;
-      }
-    }
     return false;
   }
 
   // ------------------------------------------------------------------ cupboards, beds
   enterCup(c) {
     if (!c) return;
-    this.cupIn = c; this.cupT = 0; this.nextAlert = CUP_ALERT;
+    this.cupIn = c; this.cupT = 0; this.nextAlert = CUP_ALERT; this.peek.yaw = 0; this.peek.pitch = 0;
     document.body.classList.add('hs-cup'); this.creak(c.front, true);
     this.net.send({ t: 'ev', k: 'creak', p: c.front.toArray() });
     this.o.setTorch?.(false);
@@ -537,14 +557,15 @@ export class HideSeek {
   }
   sendNpcs() {
     if (!(this.stage === 'pick' || this.stage === 'seek')) return;
-    const now = performance.now(); if (now - (this._npcT || 0) < 100) return; this._npcT = now;
+    const now = performance.now(); if (now - (this._npcT || 0) < 150) return;      // ~7 a second, only when they moved (see below)
     const C = this.o.chars(), l = [];
     for (const [k, n] of Object.entries({ manju: C.manju, mutty: C.mutty, zoya: C.zoya })) {
       if (!n.root) continue;
       const v = n.state !== 'off' && !!n.ready;
       l.push({ k, v, p: [n.root.position.x, n.root.position.y, n.root.position.z].map((x) => Math.round(x * 100) / 100), y: Math.round(n.root.rotation.y * 100) / 100, c: clipOf(n) });
     }
-    this.net.send({ t: 'npc', l });
+    const key = JSON.stringify(l); if (key === this._npcKey && now - this._npcT < 1000) return;
+    this._npcT = now; this._npcKey = key; this.net.send({ t: 'npc', l });
   }
   applyNpcs(dt) {
     const C = this.o.chars();

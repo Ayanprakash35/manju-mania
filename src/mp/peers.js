@@ -12,7 +12,7 @@ import * as THREE from 'three';
 export const COLOURS = ['#ff4d4d', '#ffa53a', '#ffe14a', '#7be05a', '#2fd0a8', '#3ab8ff', '#5a6dff', '#b05aff', '#ff5ad2', '#ffffff', '#9a7a5a', '#40e0ff'];
 export const colourOf = (slot) => COLOURS[((slot % 12) + 12) % 12];
 const SKIN = [0x8d5a3b, 0xc68a60, 0x6e4329, 0xa8704a, 0xd9a27a, 0x5a3622];
-const DELAY = 0.12;                 // render others this far in the past, so there are always two updates to blend
+const DELAY = 0.16;                 // render others this far in the past, so there are always two updates to blend (10 a second)
 const TAG_RANGE = 12;
 
 export class Peers {
@@ -185,7 +185,7 @@ function makeBody(slot, colour) {
       // caught: a lean back; under a bed: flat on the back, centred on the bed
       const under = st.action === 'under';
       lean.rotation.x = under ? -Math.PI / 2 : st.action === 'caught' ? -1.3 : 0;
-      lean.position.set(0, under ? 0.13 : 0, under ? 0.85 : 0);
+      lean.position.set(0, under ? 0.11 : 0, under ? 0.85 : 0);
     },
     dispose() { root.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } }); },
   };

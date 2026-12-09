@@ -47,15 +47,20 @@ export class Net {
         if (this.ws === ws) { const was = this.id != null; this.ws = null; this.id = null; if (was) this.emit('close', { t: 'close' }); }
       };
       ws.onmessage = (e) => {
+        if (e.data === 'pong') return;
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (m.t === 'err' && !settled) { clearTimeout(timer); ws.onclose = null; ws.close(); this.ws = null; fail(Object.assign(new Error(m.msg), { code: m.code })); return; }
         if (m.t === 'welcome') {
           clearTimeout(timer); settled = true;
           this.id = m.id; this.code = m.code; this.room = m.room; this.offset = m.time - Date.now();
-          this.ping(); clearInterval(this.pingT); this.pingT = setInterval(() => this.ping(), 4000);
+          // keep-alive every 25 s: in the lobby a bare 'ping' that Cloudflare answers without waking the room (it may
+          // sleep, which is free); in a match a timed one that also keeps the clock in step
+          this.ping(); clearInterval(this.pingT); this.pingT = setInterval(() => { if (this.inMatch) this.ping(); else if (this.ws?.readyState === 1) this.ws.send('ping'); }, 25000);
           resolve(m);
         }
         if (m.t === 'room') this.room = m.room;
+        if (m.t === 'start') { this.inMatch = true; this.ping(); }
+        if (m.t === 'lobby') this.inMatch = false;
         if (m.t === 'host' && this.room) this.room.hostId = m.id;
         if (m.t === 'pong') { const now = Date.now(); this.rtt = now - m.c; this.offset = m.s + this.rtt / 2 - now; }
         this.emit(m.t, m);
@@ -65,15 +70,18 @@ export class Net {
   ping() { this.send({ t: 'ping', c: Date.now() }); }
   serverNow() { return Date.now() + this.offset; }
   send(m) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
-  // your position etc., at most 15 times a second (immediately if `force`)
+  // your position etc.: at most 10 times a second, and only when something changed (once a second if you're standing
+  // still), since every message counts against the Cloudflare free plan's daily requests
   state(s, force = false) {
     const now = performance.now();
-    if (!force && now - this.lastState < 66) return;
-    this.lastState = now; this.send({ t: 's', ...s });
+    if (!force && now - this.lastState < 100) return;
+    const key = JSON.stringify(s);
+    if (!force && key === this.lastKey && now - this.lastState < 1000) return;
+    this.lastState = now; this.lastKey = key; this.send({ t: 's', ...s });
   }
   close() {
     clearInterval(this.pingT);
     if (this.ws) { const ws = this.ws; this.ws = null; ws.onclose = null; try { ws.close(); } catch {} }
-    this.id = null; this.room = null; this.code = null;
+    this.id = null; this.room = null; this.code = null; this.inMatch = false; this.lastKey = null;
   }
 }
