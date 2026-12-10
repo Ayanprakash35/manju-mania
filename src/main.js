@@ -29,6 +29,7 @@ import { Multiplayer } from './mp/multiplayer.js';
 import { HideSeek } from './mp/hideseek.js';
 import { Haunt } from './mp/haunt.js';
 import { SoloLink } from './mp/solo.js';
+import { Chat } from './chat.js';
 import { Run, showBoard } from './run.js';
 import { getName, askName } from './profile.js';
 
@@ -624,8 +625,11 @@ window.__hs = hs;
 const haunt = new Haunt({ mp, story, director, audio, voices, listener, feet: feetPos, chars: () => ({ manju }), playing: () => state === 'play',
   setLights: (m) => { const prev = cheat.lights; cheat.lights = m; return prev; } });
 // single player, for the game master: a quiet connection while you play that only sends anything while it's watching
-const solo = new SoloLink({ camera, feet: feetPos, onGm: (m) => haunt.on(m),
+const solo = new SoloLink({ camera, feet: feetPos, onGm: (m) => haunt.on(m), onChat: (m) => chat.add(m),
   npcs: () => [['manju', manju], ['mutty', mutty], ['zoya', zoya]].filter(([, n]) => n.state !== 'off' && n.pos).map(([k, n]) => ({ k, v: true, p: [Math.round(n.pos.x * 10) / 10, Math.round(n.pos.y * 10) / 10, Math.round(n.pos.z * 10) / 10] })) });
+// chat (src/chat.js): the room in multiplayer (lobby and match), the admin in single player; T to type
+const chat = new Chat({ mp, solo, onOpen: () => { for (const k in keys) keys[k] = false; },
+  where: () => mp.net.room ? (mp.lobby.open && mp.lobby.screen === 'room' ? 'lobby' : mp.inMatch ? 'room' : null) : state === 'play' && !mp.match ? 'solo' : null });
 // doors: yours open for everyone in the room, theirs for you
 function toggleDoor(d) {
   if (!roomDoors.toggle(d, player.position)) { audio.rattle(); return; }

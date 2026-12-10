@@ -4,10 +4,11 @@
 // answers without waking the hub) until a game master is watching: then the hub tells every game {t:'watch', on:true}
 // and they send where they are (src/mp/solo.js) until the last game master leaves. So it costs next to nothing.
 //
-// Player → hub:  hi {solo:true, name}  ·  s {p, yaw, fl}  ·  set {name}
-// Hub → player:  welcome {id, watch}  ·  watch {on}  ·  gm {k, ...} (a trick, src/mp/haunt.js)
+// Player → hub:  hi {solo:true, name}  ·  s {p, yaw, fl}  ·  set {name}  ·  chat {text} (to the admin, server/chat.js)
+// Hub → player:  welcome {id, watch}  ·  watch {on}  ·  gm {k, ...} (a trick, src/mp/haunt.js)  ·  chat {admin|sys, text}
 // Game master:   hi {gm: key} → players {list}; then join / s / left as they happen; sends gm {to, k, ...}
 import { GM_KINDS, gmOut } from './gm.js';
+import { chatText, chatOk } from './chat.js';
 
 const MAX = 500;
 
@@ -28,6 +29,13 @@ export class Solo {
     const p = this.players.get(sock);
     if (!p) { if (m.t === 'hi') this.hello(sock, m); return; }
     if (m.t === 's' && Array.isArray(m.p)) { p.last = { p: m.p.slice(0, 3).map(Number), yaw: Number(m.yaw) || 0 }; if (this.ghosts.size) this.toGhosts({ t: 's', id: p.id, ...p.last }); }
+    if (m.t === 'chat') {                                 // single player: chat only goes to the admin
+      const text = chatText(m.text); if (!text) return;
+      if (!chatOk(p, this.now())) return send(sock, { t: 'chat', sys: true, text: 'slow down a bit' });
+      this.onAdmin?.({ name: p.name, where: 'solo', id: p.id, text });
+      this.toGhosts({ t: 'chat', toAdmin: true, id: p.id, name: p.name, text });
+      return send(sock, { t: 'chat', sys: true, text: `to the admin: ${text}` });
+    }
     if (m.t === 'set' && m.name != null) { p.name = clean(m.name) || p.name; this.toGhosts({ t: 'join', p: this.info(p) }); this.onDirty?.(); }
   }
   hello(sock, m) {
@@ -44,6 +52,12 @@ export class Solo {
     send(sock, { t: 'welcome', id: p.id, watch: this.ghosts.size > 0 });
     this.toGhosts({ t: 'join', p: this.info(p) });
     this.onDirty?.();
+  }
+  // the admin answering one single-player game (tools/gm.html → /api/gm/reply). false: not playing any more
+  adminSay(id, text) {
+    text = chatText(text); if (!text) return false;
+    const p = [...this.players.values()].find((q) => q.id === Number(id)); if (!p) return false;
+    send(p.sock, { t: 'chat', admin: true, text }); return true;
   }
   info(p) { return { id: p.id, name: p.name, joined: p.joined, ...(p.last || {}) }; }
   ghostMessage(sock, m) {

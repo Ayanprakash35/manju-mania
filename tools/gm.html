@@ -47,6 +47,13 @@
   #log div.ok { color: var(--ok); } #log div.err { color: var(--red); }
   .target { color: var(--acc); }
   .empty { color: var(--dim); padding: 20px 0; text-align: center; }
+  #inbox { max-height: 300px; overflow: auto; font-size: 12px; display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  #inbox .m { padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+  #inbox .m:hover, #inbox .m.sel { border-color: var(--acc); }
+  #inbox .m.me { border-style: dashed; color: var(--dim); cursor: default; }
+  #inbox .m .h { color: var(--dim); font-size: 11px; }
+  #inbox .m b { color: var(--acc); }
+  #inbox .m.new { background: #1d2a16; }
 </style>
 </head>
 <body>
@@ -68,6 +75,11 @@
     <h2 style="margin-top:18px">SINGLE PLAYER <span id="scount" class="dim"></span></h2>
     <button id="soloBtn">watch single player</button>
     <p class="dim" style="font-size:12px">everyone playing on their own, each in their own game. their games only send where they are while you watch here.</p>
+    <h2 style="margin-top:18px">MESSAGES TO YOU <span id="icount" class="dim"></span></h2>
+    <div id="inbox"><div class="empty">connect to see messages</div></div>
+    <div class="dim" style="font-size:12px;margin-bottom:4px">reply → <span id="rto" class="target">click a message</span></div>
+    <div class="row"><input id="reply" placeholder="your answer (they see it in their chat)" maxlength="160"><button id="replyBtn">send</button></div>
+    <p class="dim" style="font-size:12px">players send these from the chat in the game (T, or Tab → admin in a room). a reply only reaches them while they're still playing.</p>
   </section>
   <section>
     <h2 id="maptitle">MAP</h2>
@@ -108,7 +120,7 @@ const SCARES = [['figure', 'figure in the dark'], ['follower', 'steps following'
 const SOUNDS = [['steps', 'steps behind'], ['heartbeat', 'heartbeat'], ['scream', 'scream'], ['mutty', 'mutty'], ['zoya', 'zoya shouting'], ['cowshit', '"close the door!"']];
 
 const S = { base: '', key: '', rooms: [], ws: null, code: null, room: null, game: null, pos: new Map(), npc: [], target: null, floor: -1, map: null, roomsT: null,
-  view: 'room', sws: null, solo: new Map() };     // view 'solo': single-player games (server/solo.js)
+  view: 'room', sws: null, solo: new Map(), inbox: [], inboxN: 0, inboxT: null, rto: null, seen: 0 };     // view 'solo': single-player games (server/solo.js)
 $('#scares').innerHTML = SCARES.map(([n, t]) => `<button data-k="scare" data-n="${n}">${t}</button>`).join('');
 $('#sounds').innerHTML = SOUNDS.map(([n, t]) => `<button data-k="sound" data-n="${n}">${t}</button>`).join('');
 fetch('../public/map.json').then((r) => r.json()).then((m) => { S.map = m; draw(); }).catch(() => {});
@@ -123,8 +135,8 @@ $('#key').onkeydown = (e) => { if (e.key === 'Enter') connect(); };
 async function connect() {
   S.base = $('#server').value || location.origin; S.key = $('#key').value.trim();
   try { sessionStorage.setItem('gm.server', $('#server').value); sessionStorage.setItem('gm.key', S.key); } catch {}
-  clearInterval(S.roomsT);
-  if (await loadRooms()) S.roomsT = setInterval(loadRooms, 15000);     // every request counts on the free plan
+  clearInterval(S.roomsT); clearInterval(S.inboxT); S.inbox = []; S.inboxN = 0; S.inboxLoaded = false;
+  if (await loadRooms()) { S.roomsT = setInterval(loadRooms, 15000); loadInbox(); S.inboxT = setInterval(loadInbox, 6000); }   // every request counts on the free plan
 }
 async function loadRooms() {
   try {
@@ -142,6 +154,39 @@ function renderRooms() {
       <div class="dim" style="font-size:12px">updated ${ago(r.at)}</div></div>`).join('') : '<div class="empty">nobody in multiplayer right now</div>';
   for (const el of document.querySelectorAll('.room')) el.onclick = () => watch(el.dataset.code);
 }
+// messages for the admin (server/chat.js): players' and your answers; new ones every 6 s
+async function loadInbox() {
+  try {
+    const r = await fetch(`${S.base}/api/gm/chat?after=${S.inboxN}`, { headers: { authorization: `Bearer ${S.key}` }, cache: 'no-store' });
+    if (!r.ok) return;
+    const { msgs = [] } = await r.json(); if (!msgs.length && S.inbox.length) return;
+    const fresh = msgs.filter((m) => m.from === 'player' && S.inboxLoaded); S.inboxLoaded = true;
+    S.inbox.push(...msgs); S.inboxN = S.inbox.at(-1)?.n || S.inboxN; if (S.inbox.length > 300) S.inbox.splice(0, S.inbox.length - 300);
+    for (const m of fresh) log(`message from ${m.name}: ${m.text}`, 'ok');
+    if (fresh.length) document.title = `(${fresh.length}) Manju Mania · game master`;
+    renderInbox();
+  } catch { /* offline */ }
+}
+const placeOf = (m) => (m.where === 'solo' ? 'single player' : `room ${m.where}`);
+function renderInbox() {
+  const list = S.inbox.slice(-120).reverse();
+  $('#icount').textContent = S.inbox.filter((m) => m.from === 'player').length ? `(${S.inbox.filter((m) => m.from === 'player').length})` : '';
+  $('#inbox').innerHTML = list.length ? list.map((m) => `<div class="m ${m.from === 'admin' ? 'me' : ''} ${S.rto?.n === m.n ? 'sel' : ''}" data-n="${m.n}">
+      <div class="h">${new Date(m.at).toLocaleString()} · ${placeOf(m)}</div>${m.from === 'admin' ? `you → ${m.id == null ? 'everyone' : 'them'}` : `<b>${esc(m.name)}</b>`}: ${esc(m.text)}</div>`).join('')
+    : '<div class="empty">no messages yet</div>';
+  for (const el of document.querySelectorAll('#inbox .m:not(.me)')) el.onclick = () => { S.rto = S.inbox.find((m) => m.n === Number(el.dataset.n)); $('#rto').textContent = `${S.rto.name} (${placeOf(S.rto)})`; renderInbox(); $('#reply').focus(); };
+}
+async function reply() {
+  const text = $('#reply').value.trim(), to = S.rto; if (!text) return;
+  if (!to) return log('click a message to answer first', 'err');
+  try {
+    const r = await (await fetch(`${S.base}/api/gm/reply`, { method: 'POST', headers: { authorization: `Bearer ${S.key}`, 'content-type': 'application/json' }, body: JSON.stringify({ where: to.where, id: to.id, text }) })).json();
+    if (r.ok) { $('#reply').value = ''; log(`answered ${to.name}`, 'ok'); loadInbox(); } else log(`couldn't answer ${to.name}: ${r.msg || 'failed'}`, 'err');
+  } catch { log('couldn\'t reach the server', 'err'); }
+}
+$('#replyBtn').onclick = reply;
+$('#reply').onkeydown = (e) => { if (e.key === 'Enter') reply(); };
+addEventListener('focus', () => { document.title = 'Manju Mania · game master'; });
 const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`; };
 
 // watch a room: an invisible connection that sees everything the players send
@@ -166,6 +211,7 @@ function watch(code) {
     if (m.t === 'left') S.pos.delete(m.id);
     if (m.t === 'npc') S.npc = m.l || [];
     if (m.t === 'gmack') log(`${m.k}: ${m.ok ? 'sent' : m.msg}`, m.ok ? 'ok' : 'err');
+    if (m.t === 'chat' && !m.toAdmin && !m.admin) log(`${code} chat · ${m.name}: ${m.text}`);   // the room's own chat
     if (['welcome', 'room', 'start', 'stage', 'caught', 'lobby', 'left'].includes(m.t)) renderPeople();
   };
   // keep it open: a quiet room can sleep, and the server drops silent sockets

@@ -20,6 +20,14 @@ First-person horror game (work in progress) set in a hostel building, built from
   ticket works once. Entries taken off by hand are in `REMOVED` in server/scores.js; with the admin key,
   `DELETE /api/scores {"name": "…"}` takes one off too.
 
+## Chat (src/chat.js, server/chat.js)
+- **Multiplayer:** a chat box bottom left, always there in the room lobby; in a match press **T**, Enter sends, Esc
+  closes. Everyone in the room sees it. **Tab** switches to **to admin**: only the admin sees that one.
+- **Single player:** **T** messages the admin.
+- **Admin:** messages land in **MESSAGES TO YOU** on the game master page (tools/gm.html, admin key); click one to
+  answer, and the reply shows up in that player's chat (while they're still playing). Kept on the server (the last
+  300, in the game master's registry Durable Object). One message per 0.7 s per player, 160 characters.
+
 ## Multiplayer (src/mp/, server/)
 Title menu → **Multiplayer**: **create a room** (Friends: the story together, up to 3; or Hide and seek, up to 12, seven
 minutes) or **join** one with its 4-character code. The room screen shows the code to share, who's in (each player slot

@@ -24,7 +24,7 @@ export const roomList = (rooms) => Object.values(rooms).sort((a, b) => b.at - a.
 // the game master page runs on this computer (./run.sh → localhost:8080/tools/gm.html) and talks to the live server
 export function cors(origin) {
   const ok = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin || '');
-  return ok ? { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'authorization', 'access-control-allow-methods': 'GET', vary: 'origin' } : {};
+  return ok ? { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST', vary: 'origin' } : {};
 }
 
 // what the game master can send (src/mp/haunt.js plays them), and the checked, trimmed message a player gets

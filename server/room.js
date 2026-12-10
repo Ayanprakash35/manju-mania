@@ -23,6 +23,7 @@
 //   cup {id, in}                      get into / out of a cupboard (one per cupboard)
 //   lobby                             host, after a match: everyone back to the lobby
 //   ping {c}                          → pong {c, s} (server clock, for the match timer)
+//   chat {text, to?: 'admin'}         room chat for everyone, or a message for the admin (server/chat.js)
 //
 // The game master (tools/gm.html, never linked from the game): hi {gm: <admin key>} joins as an invisible watcher
 // (not a player, not counted) if the key matches the server's ADMIN_KEY. It gets everything players get, and sends
@@ -32,11 +33,12 @@
 // Server → client: welcome, room (lobby snapshot), start, stage, caught, claimed, cup, end, host, left, err, plus the
 // relays above.
 import { GM_KINDS as GM, gmOut } from './gm.js';
+import { chatText, chatOk } from './chat.js';
 
 export const MODES = { friends: { max: 3 }, hide: { max: 12 } };
 export const HIDE = { pick: 45, hide: 30, seek: 7 * 60, end: 14 };      // seconds per stage (pick is a fallback cap)
 const SLOTS = 12;
-const RELAY = new Set(['s', 'ev', 'to', 'npc', 'ping']);   // relayed as they come; nothing to save
+const RELAY = new Set(['s', 'ev', 'to', 'npc', 'ping', 'chat']);   // relayed as they come; nothing to save
 
 
 export class Room {
@@ -301,6 +303,26 @@ export class Room {
     send(sock, { t: 'gmack', k: m.k, ok: true });
   }
   toGhosts(m) { const s = JSON.stringify(m); for (const g of this.ghosts) safeSend(g, s); }
+
+  // chat: everyone in the room sees it (the sender too, as the echo), or it goes to the admin's inbox (onAdmin)
+  on_chat(p, m) {
+    const text = chatText(m.text); if (!text) return;
+    if (!chatOk(p, this.now())) return send(p.sock, { t: 'chat', sys: true, text: 'slow down a bit' });
+    if (m.to === 'admin') {
+      this.onAdmin?.({ name: p.name, where: this.code, id: p.id, text });
+      this.toGhosts({ t: 'chat', toAdmin: true, id: p.id, name: p.name, text });
+      return send(p.sock, { t: 'chat', sys: true, text: `to the admin: ${text}` });
+    }
+    this.bcast({ t: 'chat', id: p.id, name: p.name, slot: p.slot, text });
+  }
+  // the admin answering (tools/gm.html → /api/gm/reply): one player, or everyone (id null). false: nobody to get it
+  adminSay(id, text) {
+    text = chatText(text); if (!text) return false;
+    const out = { t: 'chat', admin: true, text };
+    if (id == null) { if (!this.players.size) return false; this.bcast(out); return true; }
+    const p = this.players.get(Number(id)); if (!p) return false;
+    send(p.sock, out); return true;
+  }
 
   // ------------------------------------------------------------------ send
   // players (except one), and any game master watching

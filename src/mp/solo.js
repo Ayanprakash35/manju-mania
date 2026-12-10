@@ -5,7 +5,7 @@
 import { getName } from '../profile.js';
 
 export class SoloLink {
-  // o: { camera, feet() → Vector3, npcs() → [{k, v, p}], onGm(m) }
+  // o: { camera, feet() → Vector3, npcs() → [{k, v, p}], onGm(m), onChat(m) }
   constructor(o) {
     this.o = o; this.ws = null; this.watch = false; this.retryT = 0; this.backoff = 3;
     this.sentT = 0; this.lastKey = ''; this.pingT = null; this.dir = o.camera.position.clone();
@@ -31,10 +31,13 @@ export class SoloLink {
       if (m.t === 'welcome') { this.watch = !!m.watch; this.backoff = 3; this.lastKey = ''; }
       if (m.t === 'watch') { this.watch = !!m.on; this.lastKey = ''; }
       if (m.t === 'gm') this.o.onGm?.(m);
+      if (m.t === 'chat') this.o.onChat?.(m);              // the admin answering, or a note (src/chat.js)
     };
     ws.onclose = () => { if (this.ws === ws) { this.ws = null; this.watch = false; clearInterval(this.pingT); this.retry(); } };
     clearInterval(this.pingT); this.pingT = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 25000);
   }
+  // a message for the admin (src/chat.js); false: not connected
+  chat(text) { if (this.ws?.readyState !== 1) return false; this.ws.send(JSON.stringify({ t: 'chat', text })); return true; }
   retry() { this.retryT = this.backoff; this.backoff = Math.min(120, this.backoff * 2); }   // server down: try again, less and less often
   stop() {
     clearInterval(this.pingT); this.watch = false;

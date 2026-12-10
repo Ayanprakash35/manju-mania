@@ -2,6 +2,7 @@
 // /ws/<CODE> opens a WebSocket to that room's Durable Object, one per room code, which runs server/room.js;
 // /api/scores is the single-player leaderboard, one Durable Object for everyone (server/scores.js).
 // /api/gm/rooms is the game master's list of live rooms (server/gm.js): admin key only.
+// /api/gm/chat (read the admin inbox) and /api/gm/reply (answer a player): chat to the admin (server/chat.js), admin key only.
 // /solo is the single-player hub (server/solo.js): games connect while you play, and only send anything while the
 // game master is watching.
 import { DurableObject } from 'cloudflare:workers';
@@ -9,6 +10,7 @@ import { Room } from './room.js';
 import { Solo } from './solo.js';
 import { addScore, startRun, removeScore, top } from './scores.js';
 import { keyOk, bearerOk, applyReport, roomList, cors } from './gm.js';
+import { addInbox, inboxAfter, chatText } from './chat.js';
 
 const CODE = /^[A-Z2-9]{4,6}$/;
 
@@ -45,9 +47,27 @@ export default {
       const res = await env.REGISTRY.get(env.REGISTRY.idFromName('global')).fetch('https://registry/list');
       return new Response(res.body, { headers: { ...h, 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
+    if (url.pathname === '/api/gm/chat' || url.pathname === '/api/gm/reply') {
+      const h = cors(req.headers.get('origin'));
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+      if (!bearerOk(req, env.ADMIN_KEY)) return new Response('no', { status: 403, headers: h });
+      const reg = env.REGISTRY.get(env.REGISTRY.idFromName('global')), out = (o) => new Response(JSON.stringify(o), { headers: { ...h, 'content-type': 'application/json', 'cache-control': 'no-store' } });
+      if (url.pathname === '/api/gm/chat') return out(await (await reg.fetch(`https://registry/chat?after=${Number(url.searchParams.get('after')) || 0}`)).json());
+      // reply {where: 'solo' | room code, id (null: the whole room), text}
+      const b = await req.json().catch(() => null), text = chatText(b?.text);
+      if (!text || !b?.where) return out({ ok: false, msg: 'nothing to send' });
+      const where = String(b.where).toUpperCase();
+      const stub = where === 'SOLO' ? env.SOLO.get(env.SOLO.idFromName('hub')) : CODE.test(where) ? env.ROOMS.get(env.ROOMS.idFromName(where)) : null;
+      if (!stub) return out({ ok: false, msg: 'no such place' });
+      const r = await (await stub.fetch('https://internal/say', { method: 'POST', body: JSON.stringify({ id: b.id ?? null, text }) })).json().catch(() => ({ ok: false }));
+      if (r.ok) await reg.fetch('https://registry/chat', { method: 'POST', body: JSON.stringify({ from: 'admin', name: 'admin', where: where === 'SOLO' ? 'solo' : where, id: b.id ?? null, text }) });
+      return out(r.ok ? { ok: true } : { ok: false, msg: 'they\'re not playing any more' });
+    }
     return env.ASSETS.fetch(req);
   },
 };
+// a player's message for the admin → the inbox (RegistryDO)
+const toInbox = (env, m) => env.REGISTRY.get(env.REGISTRY.idFromName('global')).fetch('https://registry/chat', { method: 'POST', body: JSON.stringify({ ...m, from: 'player' }) }).catch(() => {});
 
 // One room. Uses the WebSocket Hibernation API: while nobody sends anything (a quiet lobby) Cloudflare can evict the
 // object from memory and stop billing its time, and the next message wakes it, rebuilt from what each socket keeps
@@ -70,6 +90,7 @@ export class RoomDO extends DurableObject {
     room.restore(all);
     room.onDirty = () => { for (const [s, saved] of room.persist()) try { s.ws.serializeAttachment(saved); } catch { /* closed */ } };
     room.gmKey = (k) => keyOk(k, this.env.ADMIN_KEY);
+    room.onAdmin = (m) => toInbox(this.env, m);
     // tell the room list what changed, at most every 2 s (each one is a request on the free plan)
     room.onReport = (r) => {
       this.report = r; if (this.reportT) return;
@@ -81,7 +102,12 @@ export class RoomDO extends DurableObject {
     return room;
   }
   async fetch(req) {
-    const code = new URL(req.url).pathname.split('/').pop().toUpperCase();
+    const u = new URL(req.url);
+    if (u.hostname === 'internal') {                       // from the worker only (outside requests here must be websockets)
+      const b = await req.json().catch(() => ({}));
+      return Response.json({ ok: this.ctx.getWebSockets().length > 0 && this.load().adminSay(b.id, b.text) });
+    }
+    const code = u.pathname.split('/').pop().toUpperCase();
     const room = this.load(code);
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
@@ -109,10 +135,12 @@ export class SoloDO extends DurableObject {
     const hub = this.hub = new Solo();
     hub.restore(this.ctx.getWebSockets().map((ws) => [this.sock(ws), ws.deserializeAttachment()]));
     hub.gmKey = (k) => keyOk(k, this.env.ADMIN_KEY);
+    hub.onAdmin = (m) => toInbox(this.env, m);
     hub.onDirty = () => { for (const [s, saved] of hub.persist()) try { s.ws.serializeAttachment(saved); } catch { /* closed */ } };
     return hub;
   }
-  async fetch() {
+  async fetch(req) {
+    if (new URL(req.url).hostname === 'internal') { const b = await req.json().catch(() => ({})); return Response.json({ ok: this.load().adminSay(b.id, b.text) }); }
     this.load();
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
@@ -124,8 +152,15 @@ export class SoloDO extends DurableObject {
 }
 
 // The game master's room list: one for everyone, written by the rooms (RoomDO.onReport), read by /api/gm/rooms.
+// Also the admin inbox: players' messages to the admin and the admin's answers (/chat).
 export class RegistryDO extends DurableObject {
   async fetch(req) {
+    const u = new URL(req.url);
+    if (u.pathname === '/chat') {                          // the admin inbox (server/chat.js)
+      const inbox = (await this.ctx.storage.get('inbox')) || [];
+      if (req.method === 'POST') { addInbox(inbox, await req.json().catch(() => null)); await this.ctx.storage.put('inbox', inbox); return new Response('ok'); }
+      return Response.json({ msgs: inboxAfter(inbox, Number(u.searchParams.get('after')) || 0) });
+    }
     const rooms = (await this.ctx.storage.get('rooms')) || {};
     if (req.method === 'POST') { applyReport(rooms, await req.json().catch(() => null)); await this.ctx.storage.put('rooms', rooms); return new Response('ok'); }
     applyReport(rooms, null);
