@@ -109,6 +109,24 @@ let onGround = false, flying = false;
 let stamina = 1, exhausted = false, crouching = false, crouchK = 0, landNoiseT = 0, sprinting = false;
 const keys = {};
 
+// stuck: R (back to room 15) only works when you really can't get anywhere: you've fallen out of the building, or
+// for 4 s you've tried walking at least two different ways (forwards and back, or left and right) and moved < 0.6 m.
+// Walking into one wall isn't stuck, so R is never a free trip home.
+const stuck = {
+  t: 0, from: new THREE.Vector3(), dirs: new Set(), on: false,
+  reset() { this.t = 0; this.dirs.clear(); this.on = false; this.from.copy(player.position); },
+  tick(dt) {
+    if (player.position.y < -4) { this.on = true; return; }                       // fell through the floor
+    const want = (keys.KeyW || keys.ArrowUp ? 'f' : '') + (keys.KeyS || keys.ArrowDown ? 'b' : '') + (keys.KeyA || keys.ArrowLeft ? 'l' : '') + (keys.KeyD || keys.ArrowRight ? 'r' : '');
+    if (flying || !controls.isLocked) { this.reset(); return; }
+    if (player.position.distanceTo(this.from) > 0.6) { this.reset(); return; }
+    if (!want) { if (!this.on) this.t = Math.max(0, this.t - dt * 0.5); return; }   // stand still and it stays (once stuck)
+    for (const c of want) this.dirs.add(c);
+    this.t += dt;
+    const opposite = (this.dirs.has('f') && this.dirs.has('b')) || (this.dirs.has('l') && this.dirs.has('r'));
+    if (this.t > 4 && opposite) this.on = true;
+  },
+};
 function respawn() {
   player.position.copy(SPAWN).y += PLAYER.radius + PLAYER.segment - 1.6 + 0.1;
   vel.set(0, 0, 0);
@@ -138,7 +156,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' && story.have.laptop) { story.mapBig = !story.mapBig; story.render(); }
     return;
   }
-  if (e.code === 'KeyR') { if (story.phase === 'finale') finale.reload(); else respawn(); }   // the finale: reload, no shortcut home
+  if (e.code === 'KeyR') { if (story.phase === 'finale') finale.reload(); else if (stuck.on) { stuck.reset(); respawn(); } }   // the finale: reload; otherwise only when you're stuck
   if (e.code === 'KeyV') retro.setEnabled(!retro.enabled);
   if (e.code === 'KeyF') torchOn = !torchOn;                 // flashlight (fly/no-clip is console-only: `fly`)
   if ((e.code === 'Space' || e.code === 'Enter') && (story.skip() || finale.skip())) return;       // skip the intro / the drag outside
@@ -950,7 +968,8 @@ function frame() {
     }
 
     roomDoors.update(wdt);
-    const storyHint = state === 'play' ? (hs.active ? hs.hint() : finale.hint(feetPos()) || story.hint()) : null;   // hide and seek: its own E prompts
+    if (state === 'play' && !hs.active && story.phase !== 'finale') stuck.tick(wdt); else stuck.reset();
+    const storyHint = state === 'play' ? (hs.active ? hs.hint() : finale.hint(feetPos()) || story.hint() || (stuck.on ? 'stuck?  <span class="key">R</span>back to room 15' : null)) : null;   // hide and seek: its own E prompts
     if (++pickFrame % 4 === 0) looked = controls.isLocked && !storyHint ? roomDoors.pick(camera) : null;
     if (pickFrame % 15 === 0) story.tickUi();
     hintEl.style.display = storyHint || looked ? 'block' : 'none';
@@ -1006,4 +1025,4 @@ var devcon = new DevConsole({
 });
 
 // debug hooks for automated testing
-window.__game = { book, story, finale, briefing, teleport: teleportPlayer, feetPos, komynini, get room15Door() { return room15Door; }, get room15() { return room15; }, playerSafe, retro, roomDoors, controls, menu, director, sky, devcon, cheat, manju, mutty, zoya, voices, voiceT, health, damagePlayer, healPlayer, tryAgain, caught: (by = 'manju') => caught(by), caughtUpdate: (dt) => caughtUpdate(dt), reportToManju, updateRoomState, get inRoom() { return inStudentRoom; }, get manjuReinforceT() { return manjuReinforceT; }, get lives() { return lives; }, set lives(v) { lives = v; renderLives(); }, get nav() { return nav; }, get state() { return state; }, get collider() { return collider; }, renderer, scene, player, camera, keys, respawn, step: (n = 60) => { for (let i = 0; i < n * SUBSTEPS; i++) step(1 / 60 / SUBSTEPS); camera.position.copy(player.position).y += PLAYER.eye; }, setFly: (v) => { flying = v; } };
+window.__game = { stuck, book, story, finale, briefing, teleport: teleportPlayer, feetPos, komynini, get room15Door() { return room15Door; }, get room15() { return room15; }, playerSafe, retro, roomDoors, controls, menu, director, sky, devcon, cheat, manju, mutty, zoya, voices, voiceT, health, damagePlayer, healPlayer, tryAgain, caught: (by = 'manju') => caught(by), caughtUpdate: (dt) => caughtUpdate(dt), reportToManju, updateRoomState, get inRoom() { return inStudentRoom; }, get manjuReinforceT() { return manjuReinforceT; }, get lives() { return lives; }, set lives(v) { lives = v; renderLives(); }, get nav() { return nav; }, get state() { return state; }, get collider() { return collider; }, renderer, scene, player, camera, keys, respawn, step: (n = 60) => { for (let i = 0; i < n * SUBSTEPS; i++) step(1 / 60 / SUBSTEPS); camera.position.copy(player.position).y += PLAYER.eye; }, setFly: (v) => { flying = v; } };

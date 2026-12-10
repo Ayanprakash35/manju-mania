@@ -238,7 +238,11 @@ First-floor warden (`public/models/zoya.glb`); she does no damage herself.
 - **5 hearts**, 1.25 s of invulnerability after a hit, no regeneration.
 - Mutty takes one heart per bite; Manju's catch is still instant confiscation; Zoya deals no damage.
 - At zero hearts the same **CONFISCATED** screen appears (with a random warden line). Try Again / New Game
-  restore five hearts; R respawn does not heal.
+  restore five hearts.
+- **R** sends you back to room 15 only when you're stuck: fallen out of the building, or for 4 s you've tried two
+  opposite directions and moved under 0.6 m (a "stuck?  R" prompt shows). It doesn't heal.
+- The tablet's Find My circles only show items CowShit has told you about (one per visit; he skips ones he's
+  already told you, so every item gets its circle eventually).
 
 ## Voices (src/voices.js, public/audio/)
 Recorded lines, cut from the owner's recordings at their pauses and transcribed with Whisper (see the table in src/voices.js), played as positional sound from where each character

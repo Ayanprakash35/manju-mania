@@ -80,7 +80,7 @@ export class Story {
       for (const s of this.switches) this.setSwitch(s, false);
       for (const id in this.items) { const it = this.items[id]; it.taken = false; it.mesh.visible = false; it.sprite.visible = false; }
       this.room15?.reset();
-      this.notes = {}; this.askedKomy = false; this.komyCd = 0; this.mutterCd = 25;   // clues (Komynini, Manju muttering)
+      this.notes = {}; this.told = {}; this.askedKomy = false; this.komyCd = 0; this.mutterCd = 25;   // clues (Komynini, Manju muttering)
     }
     for (const t of this.thrown) { this.scene.remove(t.mesh); t.sound?.stop(); }
     this.thrown = [];
@@ -390,9 +390,11 @@ export class Story {
     const opts = { blip: 210, speed: 34, face: 'komynini' }, who = 'COWSHIT KOMYNINI';
     const missing = ITEMS.filter((i) => !this.have[i.id]);
     if (!missing.length) { this.dialogSeq(['you got it all back?', 'nice. now the lights.', 'the switches only work on the *ground floor.*  six of them, in the corridors.', 'yellow squares on your map. press E and stand there till it clicks.', 'and _close the door._'], who, opts); this.komyCd = 8; return; }
-    const pick = this.found === 0 ? 'tablet' : (missing.find((i) => !this.notes[i.id]) || missing[0]).id;
+    // next: something nobody's told you about, else something only manju muttered about (so every item gets its circle)
+    const pick = this.found === 0 ? 'tablet' : (missing.find((i) => !this.notes[i.id]) || missing.find((i) => !this.told[i.id]) || missing[0]).id;
     const w = this.where(pick), name = ITEMS.find((i) => i.id === pick).name.toLowerCase();
     if (!w) return;
+    this.told[pick] = true;                  // Find My circles it on the tablet from now on
     const at = `${w.floor}. ${w.wing}, ${w.side}${w.lm ? `, near ${w.lm}` : ''}`;
     if (!this.askedKomy) {
       this.askedKomy = true;
@@ -901,7 +903,7 @@ export class Story {
       const unknown = ITEMS.some((i) => !this.have[i.id] && !this.notes?.[i.id]);
       if (this.askedKomy && got === 0) h += '<div class="tip">tablet first. it\'s written above.</div>';
       else if (this.askedKomy && unknown) h += '<div class="tip">no clue yet? ask cowshit again, or sneak close to manju — he mutters</div>';
-      if (this.have.tablet) h += '<div class="tip">tablet: my stuff is circled on the map</div>';
+      if (this.have.tablet) h += '<div class="tip">tablet: what cowshit told me about is circled on the map</div>';
     }
     if (itemsDone) {
       h += it(lightsDone, 'turn every corridor light on', lightsDone ? '' : `<span class="count">${on}/${tot}</span>`);
@@ -976,11 +978,11 @@ export class Story {
       }
       if (this.phase === 'lights' || this.phase === 'done') for (const sw of this.switches) if (sw.fl === fl) { const [x, y] = P(sw.pos.x, sw.pos.z); g.fillStyle = sw.on ? '#3cff5a' : '#ffd23a'; g.fillRect(x - 2.5 * k, y - 2.5 * k, 5 * k, 5 * k); }
     } else label('no map data — find the laptop', W / 2, H / 2 - 10 * k, 'rgba(239,233,220,.55)', 13);
-    // Find My: rough circles round your missing stuff on this floor
+    // Find My: rough circles round your missing stuff on this floor, once cowshit has told you about it
     if (this.have.tablet) {
       const short = { laptop: 'LAPTOP', tablet: 'TABLET', music: 'MUSIC', mask: 'MASK' };
       for (const it of ITEMS) {
-        const mm = this.items[it.id]; if (this.have[it.id] || !mm.spot || mm.spot.fl !== fl) continue;
+        const mm = this.items[it.id]; if (this.have[it.id] || !this.told?.[it.id] || !mm.spot || mm.spot.fl !== fl) continue;
         if (!mm.fuzz) { const a = Math.random() * 6.283, r = 2.5 + Math.random() * 5; mm.fuzz = [Math.cos(a) * r, Math.sin(a) * r]; }   // somewhere in a 10 m circle, not the middle
         const [cx, cz] = P(mm.mesh.position.x + mm.fuzz[0], mm.mesh.position.z + mm.fuzz[1]), rr = SEARCH_R * s;
         const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.005);
