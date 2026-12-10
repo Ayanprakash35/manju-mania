@@ -41,11 +41,32 @@ const gz = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, 
 gz(path.join(out, 'public'));
 for (const f of ['src', 'public']) (function h(d) { for (const x of fs.readdirSync(d).sort()) { const p = path.join(d, x); if (fs.statSync(p).isDirectory()) h(p); else if (!x.endsWith('.gz')) hash.update(fs.readFileSync(p)); } })(path.join(out, f));
 const build = hash.digest('hex').slice(0, 10);
-html = html.replace('<head>', `<head>\n<script>window.__BUILD = '${build}';</script>`);
+// start the big download straight away, and fetch every script module at once instead of import by import
+// (the module graph is ~40 files deep in places; one round trip instead of a chain of them)
+const mods = new Set(), seen = new Set();
+const resolveSpec = (spec, from) => {
+  if (spec === 'three') return 'vendor/three/build/three.module.js';
+  if (spec === 'three-mesh-bvh') return 'vendor/three-mesh-bvh/build/index.module.js';
+  if (spec.startsWith('three/addons/')) return 'vendor/three/examples/jsm/' + spec.slice('three/addons/'.length);
+  if (spec.startsWith('.')) return path.posix.normalize(path.posix.join(path.posix.dirname(from), spec));
+  return null;
+};
+const scan = (rel) => {
+  if (seen.has(rel)) return; seen.add(rel);
+  const file = path.join(out, rel); if (!fs.existsSync(file)) return;
+  mods.add(rel);
+  const src = fs.readFileSync(file, 'utf8');
+  for (const m of src.matchAll(/(?:^|[;\s])(?:import|export)\s*(?:[^'"]*?\sfrom\s*)?['"]([^'"]+)['"]/g)) { const r = resolveSpec(m[1], rel); if (r) scan(r); }
+};
+scan('src/main.js');
+const head = [`<script>window.__BUILD = '${build}';</script>`,
+  `<link rel="preload" href="./public/building.glb.gz?v=${build}" as="fetch" crossorigin="anonymous">`,
+  ...[...mods].map((m) => `<link rel="modulepreload" href="./${m}">`)].join('\n');
+html = html.replace('<head>', `<head>\n${head}`);
 if (!html.includes('__BUILD')) throw new Error('index.html: no <head> for the build version');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 
 let bytes = 0, files = 0;
 const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f), s = fs.statSync(p); if (s.isDirectory()) walk(p); else { bytes += s.size; files++; } } };
 walk(out);
-console.log(`dist/: ${files} files, ${(bytes / 1e6).toFixed(1)} MB, build ${build}`);
+console.log(`dist/: ${files} files, ${(bytes / 1e6).toFixed(1)} MB, build ${build}, ${mods.size} modules preloaded`);
