@@ -19,6 +19,7 @@ import { inStair, inCorridor } from './npc.js';
 import { Health } from './health.js';
 import { buildRoom15, inSafe15 } from './room15.js';
 import { Komynini } from './komynini.js';
+import { fetchGlb } from './loadglb.js';
 import { Story, floorOf } from './story.js';
 import { Book } from './book.js';
 import { Briefing } from './briefing.js';
@@ -652,7 +653,11 @@ const deathScreen = new DeathScreen({ el: deadEl, book, audio });
 addEventListener('keydown', (e) => { if (!deadEl.hidden && deathScreen.page1) { e.preventDefault(); deathScreen.next(); return; } if (!deadEl.hidden && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); tryAgain(); } });
 const doorsLoaded = roomDoors.load('./public/doors.json').catch((e) => console.warn('doors.json', e));
 
-new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('./public/building.glb?v=' + Date.now(), async (gltf) => {
+// the building: gzipped and cached on the live site (src/loadglb.js), with how far along it is on the title screen
+const loadingEl = document.getElementById('loading');
+const buildingFail = (err) => { loadingEl.textContent = 'Failed to load building: ' + (err?.message || err); };
+fetchGlb('./public/building.glb', (f) => { if (f < 1) loadingEl.textContent = `Loading building…  ${Math.round(f * 100)}%`; else loadingEl.textContent = 'Building the building…'; })
+  .then((buf) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(buf, './public/', async (gltf) => {
   const root = gltf.scene;
   scene.add(root);
   root.updateMatrixWorld(true);
@@ -716,7 +721,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('./public/building.glb?v
   retro.apply(scene);
   ready = true;
   menu.setReady();
-}, undefined, (err) => { document.getElementById('loading').textContent = 'Failed to load building: ' + err; });
+}, buildingFail)).catch(buildingFail);
 
 // world-space, non-quantised, indexed position-only geometry
 function toWorldPositions(mesh) {
