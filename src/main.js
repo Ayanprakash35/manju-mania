@@ -719,7 +719,7 @@ fetchGlb('./public/building.glb', (f) => { if (f < 1) loadingEl.textContent = `L
   respawn();
   await doorsLoaded;
   retro.apply(scene);
-  ready = true;
+  ready = true; window.__ready = true;   // (the page's load-error notice stops here)
   menu.setReady();
 }, buildingFail)).catch(buildingFail);
 

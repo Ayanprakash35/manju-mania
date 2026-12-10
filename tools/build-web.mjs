@@ -37,10 +37,17 @@ if (html === before || html.includes('node_modules')) throw new Error('index.htm
 const zlib = await import('node:zlib'), crypto = await import('node:crypto');
 const hash = crypto.createHash('sha1');
 const gz = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) gz(p); else if (f === 'building.glb') {   // the 20 MB one; the characters (~0.2 MB each) load as they are
-  const raw = fs.readFileSync(p); hash.update(raw); fs.writeFileSync(p + '.gz', zlib.gzipSync(raw, { level: 9 })); fs.rmSync(p); } } };
+  const raw = fs.readFileSync(p); hash.update(raw); fs.writeFileSync(p + '.gz', zlib.gzipSync(raw, { level: 9 })); } } };   // the plain one stays, as the fallback
 gz(path.join(out, 'public'));
 for (const f of ['src', 'public']) (function h(d) { for (const x of fs.readdirSync(d).sort()) { const p = path.join(d, x); if (fs.statSync(p).isDirectory()) h(p); else if (!x.endsWith('.gz')) hash.update(fs.readFileSync(p)); } })(path.join(out, f));
 const build = hash.digest('hex').slice(0, 10);
+// every import between our own modules gets ?v=<build> (three.js in vendor/ never changes, so it stays as it is)
+const vers = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) vers(p); else if (f.endsWith('.js')) {
+  const t = fs.readFileSync(p, 'utf8').replace(/((?:^|[;\s])(?:import|export)\s*(?:[^'"]*?\sfrom\s*)?['"])(\.{1,2}\/[^'"?]+\.js)(['"])/g, `$1$2?v=${build}$3`);
+  fs.writeFileSync(p, t); } } };
+vers(path.join(out, 'src'));
+html = html.replace('src="./src/main.js"', `src="./src/main.js?v=${build}"`);
+if (!html.includes(`main.js?v=${build}`)) throw new Error('index.html: main.js script tag not found');
 // start the big download straight away, and fetch every script module at once instead of import by import
 // (the module graph is ~40 files deep in places; one round trip instead of a chain of them)
 const mods = new Set(), seen = new Set();
@@ -56,12 +63,17 @@ const scan = (rel) => {
   const file = path.join(out, rel); if (!fs.existsSync(file)) return;
   mods.add(rel);
   const src = fs.readFileSync(file, 'utf8');
-  for (const m of src.matchAll(/(?:^|[;\s])(?:import|export)\s*(?:[^'"]*?\sfrom\s*)?['"]([^'"]+)['"]/g)) { const r = resolveSpec(m[1], rel); if (r) scan(r); }
+  for (const m of src.matchAll(/(?:^|[;\s])(?:import|export)\s*(?:[^'"]*?\sfrom\s*)?['"]([^'"]+)['"]/g)) { const r = resolveSpec(m[1].split('?')[0], rel); if (r) scan(r); }
 };
 scan('src/main.js');
 const head = [`<script>window.__BUILD = '${build}';</script>`,
   `<link rel="preload" href="./public/building.glb.gz?v=${build}" as="fetch" crossorigin="anonymous">`,
-  ...[...mods].map((m) => `<link rel="modulepreload" href="./${m}">`)].join('\n');
+  ...[...mods].map((m) => `<link rel="modulepreload" href="./${m}${m.startsWith('src/') ? `?v=${build}` : ''}">`),
+  // if something breaks before the game is ready, say so on the title screen instead of sitting there
+  `<script>(function () { var shown = false; function say(t) { var l = document.getElementById('loading'); if (!l || window.__ready || shown) return; shown = true; l.style.animation = 'none'; l.style.color = '#ff8a7a'; l.textContent = t; }
+  addEventListener('error', function (e) { if (e.message) say('Something broke while loading: ' + e.message + '. Try reloading (Ctrl+Shift+R / Cmd+Shift+R).'); });
+  addEventListener('unhandledrejection', function (e) { var n = e.reason && e.reason.name; if (n === 'NotAllowedError' || n === 'AbortError') return; say('Something broke while loading: ' + ((e.reason && e.reason.message) || e.reason) + '. Try reloading.'); });
+  setTimeout(function () { say('Still loading after 40 s. Slow connection? Try reloading (Ctrl+Shift+R / Cmd+Shift+R).'); }, 40000); })();</script>`].join('\n');
 html = html.replace('<head>', `<head>\n${head}`);
 if (!html.includes('__BUILD')) throw new Error('index.html: no <head> for the build version');
 fs.writeFileSync(path.join(out, 'index.html'), html);
