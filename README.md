@@ -9,12 +9,16 @@ First-person horror game (work in progress) set in a hostel building, built from
 ## Your name, run timer, leaderboard (src/profile.js, src/run.js)
 - **Name:** asked once, before your first New game (or Title menu → **Name**), kept in this browser; it's your name on
   the leaderboard and in multiplayer rooms.
-- **Run timer:** a small clock at the top in single player, from New game until you're asleep in your bed. Only time
-  spent playing counts (not the pause menu, the death screen or the ending). Opening the console or using a cheat greys
-  it out and marks the run unranked.
+- **Run timer:** a small clock at the top in single player, from New game until you're asleep in your bed. Real time:
+  the pause menu and the death screen count too (not the ending). Opening the console or using a cheat greys it out and
+  marks the run unranked.
 - **Leaderboard:** Title menu → **Leaderboard**: the 25 fastest finished runs, best time per name, with lives lost. A
   finished run is sent at the ending, whose last card shows your time and place. Server side: `server/scores.js`
   (locally kept in `scores.local.json`, not committed; online in a Durable Object, reads cached at the edge for 30 s).
+  **The server times every run itself:** New game asks it for a run ticket (`POST /api/scores/start`), bed hands the
+  ticket back, and the time on the board is the time between the two, so a browser can't send a made-up time. Each
+  ticket works once. Entries taken off by hand are in `REMOVED` in server/scores.js; with the admin key,
+  `DELETE /api/scores {"name": "…"}` takes one off too.
 
 ## Multiplayer (src/mp/, server/)
 Title menu → **Multiplayer**: **create a room** (Friends: the story together, up to 3; or Hide and seek, up to 12, seven

@@ -46,6 +46,12 @@ const vers = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d
   const t = fs.readFileSync(p, 'utf8').replace(/((?:^|[;\s])(?:import|export)\s*(?:[^'"]*?\sfrom\s*)?['"])(\.{1,2}\/[^'"?]+\.js)(['"])/g, `$1$2?v=${build}$3`);
   fs.writeFileSync(p, t); } } };
 vers(path.join(out, 'src'));
+// the live site has no debug handles (window.__game / __mp / __hs): the browser console can't reach into the game
+// (the in-game console still works, and still marks the run unranked)
+{ const f = path.join(out, 'src/main.js'); let t = fs.readFileSync(f, 'utf8'); const n0 = t.length;
+  t = t.replace('window.__game = {', 'const __debugHooks = {').replace(/^window\.__(mp|hs) = \w+;/gm, '');
+  if (t.length === n0) console.warn('build-web: debug hooks not found in main.js (renamed?)');
+  fs.writeFileSync(f, t); }
 html = html.replace('src="./src/main.js"', `src="./src/main.js?v=${build}"`);
 if (!html.includes(`main.js?v=${build}`)) throw new Error('index.html: main.js script tag not found');
 // start the big download straight away, and fetch every script module at once instead of import by import

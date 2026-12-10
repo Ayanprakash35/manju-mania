@@ -7,7 +7,7 @@ import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { Room, HIDE } from '../server/room.js';
 import { Solo } from '../server/solo.js';
-import { addScore, top } from '../server/scores.js';
+import { addScore, startRun, removeScore, top } from '../server/scores.js';
 import { keyOk, bearerOk, applyReport, roomList, cors } from '../server/gm.js';
 
 // HS_FAST=1: short hide and seek stages, for testing
@@ -24,7 +24,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
   '.wav': 'audio/wav', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
 
 const server = http.createServer((req, res) => {
-  if (req.url.split('?')[0] === '/api/scores') return scores(req, res);       // the leaderboard (server/scores.js)
+  if (req.url.split('?')[0] === '/api/scores' || req.url.split('?')[0] === '/api/scores/start') return scores(req, res);   // the leaderboard (server/scores.js)
   if (req.url.split('?')[0] === '/api/gm/rooms') {                                // the game master's room list (server/gm.js)
     const h = cors(req.headers.origin);
     if (req.method === 'OPTIONS') return res.writeHead(204, h).end();
@@ -45,16 +45,22 @@ const server = http.createServer((req, res) => {
 
 // leaderboard, kept in scores.local.json next to the game (not committed)
 const SCORES = path.join(root, 'scores.local.json');
+const runs = {};                                          // leaderboard run tickets (in memory: a restart forgets them)
 function scores(req, res) {
   const json = (o, st = 200) => res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
   let list = []; try { list = JSON.parse(fs.readFileSync(SCORES, 'utf8')); } catch {}
   if (req.method === 'GET') return json({ top: top(list) });
-  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  if (req.method === 'POST' && req.url.split('?')[0] === '/api/scores/start') return json({ run: startRun(runs) });
   let body = ''; req.on('data', (d) => { body += d; if (body.length > 4096) req.destroy(); });
   req.on('end', () => {
     let b; try { b = JSON.parse(body); } catch { return json({ error: 'json' }, 400); }
-    const r = addScore(list, b); if (r.error) return json(r, 400);
-    fs.writeFileSync(SCORES, JSON.stringify(r.list)); json({ rank: r.rank, best: r.best, top: top(r.list) });
+    if (req.method === 'DELETE') {
+      if (!bearerOk(req, ADMIN_KEY)) return json({ error: 'no' }, 403);
+      const r = removeScore(list, b); fs.writeFileSync(SCORES, JSON.stringify(r.list)); return json({ removed: r.removed, top: top(r.list) });
+    }
+    if (req.method !== 'POST') return json({ error: 'method' }, 405);
+    const r = addScore(list, b, runs); if (r.error) return json(r, 400);
+    fs.writeFileSync(SCORES, JSON.stringify(r.list)); json({ rank: r.rank, best: r.best, ms: r.ms, top: top(r.list) });
   });
 }
 

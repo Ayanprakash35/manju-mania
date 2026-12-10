@@ -1,6 +1,7 @@
-// Single player: a small run timer (New game → asleep in your bed; only time spent playing counts, not the pause menu)
-// and the leaderboard (fastest finished runs, best per name; server/scores.js). Runs where the console or a cheat was
-// used still get timed but aren't sent. Styles: #runtimer, #board in src/ui.css.
+// Single player: a small run timer (New game → asleep in your bed, real time: the pause menu counts too) and the
+// leaderboard (fastest finished runs, best per name; server/scores.js). The server times the run itself, from the
+// start call at New game to the finish call in bed, so nobody can send it a made-up time. Runs where the console or
+// a cheat was used still get timed here but aren't sent. Styles: #runtimer, #board in src/ui.css.
 import { getName } from './profile.js';
 
 const LOCAL = 'manju.runs';           // your own finished runs, in this browser
@@ -17,12 +18,19 @@ export class Run {
     this.on = false; this.done = false; this.ms = 0; this.ranked = true; this.shown = '';
   }
   // single: a single-player run (shown and ranked); multiplayer runs aren't timed
-  start(single) { this.on = !!single; this.done = false; this.ms = 0; this.ranked = true; this.el.hidden = !this.on; this.el.classList.remove('unranked', 'done'); this.render(); }
+  start(single) {
+    this.on = !!single; this.done = false; this.ms = 0; this.t0 = performance.now(); this.ranked = true; this.ticket = null;
+    this.el.hidden = !this.on; this.el.classList.remove('unranked', 'done'); this.render();
+    if (this.on) {                                   // the server starts its clock now (no ticket → the run can't be ranked)
+      const mine = this.ticket = fetch('/api/scores/start', { method: 'POST' }).then((r) => r.json()).then((r) => r.run || null).catch(() => null);
+      mine.then((id) => { if (this.ticket === mine && !id) this.el.title = 'couldn\'t reach the leaderboard: this run won\'t go on it'; });
+    }
+  }
   stop() { this.on = false; this.el.hidden = true; }
   tick(dt, counting, cheating) {
     if (!this.on || this.done) return;
     if (cheating && this.ranked) { this.ranked = false; this.el.classList.add('unranked'); this.el.title = 'console or cheats used: this run won\'t go on the leaderboard'; }
-    if (counting) this.ms += dt * 1000;
+    this.ms = performance.now() - this.t0;            // real time, like the server's
     this.render();
   }
   render() { const t = fmtTime(this.ms); if (t !== this.shown) { this.shown = t; this.el.textContent = t; } }
@@ -39,8 +47,11 @@ export class Run {
       if (ms < prevBest && Number.isFinite(prevBest)) line += '  ·  a new best';
       if (name) {
         try {
-          const r = await fetch('/api/scores', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, ms, deaths }) }).then((x) => x.json());
-          if (r.rank) line += `  ·  #${r.rank} on the leaderboard${r.best < ms ? ` (your best is ${fmtTime(r.best)})` : ''}`;
+          const run = await this.ticket;
+          if (!run) throw new Error('no ticket');
+          const r = await fetch('/api/scores', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, deaths, run }) }).then((x) => x.json());
+          const sms = r.ms ?? ms;                          // the server's time is the one on the board
+          if (r.rank) line += `  ·  #${r.rank} on the leaderboard${r.best < sms ? ` (your best is ${fmtTime(r.best)})` : ''}`;
         } catch { line += '  ·  couldn\'t reach the leaderboard'; }
       }
     }
@@ -58,7 +69,7 @@ let board = null;
 export async function showBoard(onClose) {
   board?.remove();
   board = document.createElement('div'); board.id = 'board';
-  board.innerHTML = '<div class="box"><h2>LEADERBOARD</h2><p class="sub">fastest to bed.  only time spent playing counts.</p><ol><li class="dim">loading…</li></ol><p class="mine"></p><button>back</button></div>';
+  board.innerHTML = '<div class="box"><h2>LEADERBOARD</h2><p class="sub">fastest to bed.  real time, from new game: pausing counts.</p><ol><li class="dim">loading…</li></ol><p class="mine"></p><button>back</button></div>';
   document.body.appendChild(board);
   const close = () => { board?.remove(); board = null; onClose?.(); };
   board.querySelector('button').addEventListener('click', close);

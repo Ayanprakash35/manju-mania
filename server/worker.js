@@ -7,7 +7,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Room } from './room.js';
 import { Solo } from './solo.js';
-import { addScore, top } from './scores.js';
+import { addScore, startRun, removeScore, top } from './scores.js';
 import { keyOk, bearerOk, applyReport, roomList, cors } from './gm.js';
 
 const CODE = /^[A-Z2-9]{4,6}$/;
@@ -26,8 +26,12 @@ export default {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
       return env.SOLO.get(env.SOLO.idFromName('hub')).fetch(req);
     }
-    if (url.pathname === '/api/scores') {
-      if (req.method !== 'GET') return env.SCORES.get(env.SCORES.idFromName('global')).fetch(req);
+    if (url.pathname === '/api/scores' || url.pathname === '/api/scores/start') {
+      if (req.method !== 'GET' || url.pathname !== '/api/scores') {
+        const res = await env.SCORES.get(env.SCORES.idFromName('global')).fetch(req);
+        if (req.method === 'DELETE' && res.ok) await caches.default.delete(new Request(url.origin + '/api/scores'));   // show it gone now
+        return res;
+      }
       // reads are cached at the edge for 30 s, so opening the leaderboard rarely touches the Durable Object
       const cache = caches.default, key = new Request(url.origin + '/api/scores');
       let res = await cache.match(key);
@@ -132,13 +136,26 @@ export class RegistryDO extends DurableObject {
 export class BoardDO extends DurableObject {
   async fetch(req) {
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
-    const list = (await this.ctx.storage.get('list')) || [];
+    const st = this.ctx.storage, path = new URL(req.url).pathname;
+    const list = (await st.get('list')) || [];
     if (req.method === 'GET') return json({ top: top(list) });
-    if (req.method !== 'POST') return json({ error: 'method' }, 405);
+    if (req.method === 'POST' && path === '/api/scores/start') {        // New game: the clock starts here
+      const runs = (await st.get('runs')) || {}, run = startRun(runs);
+      await st.put('runs', runs);
+      return json({ run });
+    }
     let body; try { body = await req.json(); } catch { return json({ error: 'json' }, 400); }
-    const r = addScore(list, body);
+    if (req.method === 'DELETE') {
+      if (!bearerOk(req, this.env.ADMIN_KEY)) return json({ error: 'no' }, 403);
+      const r = removeScore(list, body); await st.put('list', r.list);
+      return json({ removed: r.removed, top: top(r.list) });
+    }
+    if (req.method !== 'POST') return json({ error: 'method' }, 405);
+    const runs = (await st.get('runs')) || {};
+    const r = addScore(list, body, runs);
+    await st.put('runs', runs);                                        // the ticket is used up either way
     if (r.error) return json(r, 400);
-    await this.ctx.storage.put('list', r.list);
-    return json({ rank: r.rank, best: r.best, top: top(r.list) });
+    await st.put('list', r.list);
+    return json({ rank: r.rank, best: r.best, ms: r.ms, top: top(r.list) });
   }
 }
