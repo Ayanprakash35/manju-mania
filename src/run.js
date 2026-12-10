@@ -52,7 +52,10 @@ export class Run {
           const r = await fetch('/api/scores', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, deaths, run }) }).then((x) => x.json());
           const sms = r.ms ?? ms;                          // the server's time is the one on the board
           if (r.rank) line += `  ·  #${r.rank} on the leaderboard${r.best < sms ? ` (your best is ${fmtTime(r.best)})` : ''}`;
-        } catch { line += '  ·  couldn\'t reach the leaderboard'; }
+          else if (r.error === 'run') line += '  ·  not on the leaderboard: the game was updated during your run, reload the page for the next one';
+          else if (r.error === 'time') line += '  ·  not on the leaderboard (the server timed it under 3 minutes)';
+          else if (r.error) line += '  ·  not on the leaderboard (' + esc(r.error) + ')';
+        } catch { line += '  ·  couldn\'t reach the leaderboard (this run isn\'t on it)'; }
       }
     }
     // into the ending's last card (src/finale.js builds it a couple of seconds into the ending)
@@ -78,7 +81,7 @@ export async function showBoard(onClose) {
   const me = getName().toLowerCase(), runs = localRuns();
   board.querySelector('.mine').textContent = runs.length ? `your best here: ${fmtTime(Math.min(...runs.map((r) => r.ms)))}  (${runs.length} finished run${runs.length > 1 ? 's' : ''})` : 'finish the story to get a time.';
   let top = [];
-  try { top = (await fetch('/api/scores').then((r) => r.json())).top || []; } catch { /* offline */ }
+  try { top = (await fetch('/api/scores', { cache: 'no-store' }).then((r) => r.json())).top || []; } catch { /* offline */ }
   if (!board) return;
   board.querySelector('ol').innerHTML = top.length
     ? top.map((e, i) => `<li class="${e.name.toLowerCase() === me ? 'me' : ''}"><span class="n">${i + 1}</span><span class="nm">${esc(e.name)}</span><span class="t">${fmtTime(e.ms)}</span><span class="d">${e.deaths ? `${e.deaths} lost` : 'no lives lost'}</span></li>`).join('')

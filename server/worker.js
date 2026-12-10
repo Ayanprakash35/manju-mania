@@ -31,7 +31,8 @@ export default {
     if (url.pathname === '/api/scores' || url.pathname === '/api/scores/start') {
       if (req.method !== 'GET' || url.pathname !== '/api/scores') {
         const res = await env.SCORES.get(env.SCORES.idFromName('global')).fetch(req);
-        if (req.method === 'DELETE' && res.ok) await caches.default.delete(new Request(url.origin + '/api/scores'));   // show it gone now
+        // a new time or a removed one: drop the cached list so the board shows it straight away
+        if ((req.method === 'DELETE' || (req.method === 'POST' && url.pathname === '/api/scores')) && res.ok) await caches.default.delete(new Request(url.origin + '/api/scores'));
         return res;
       }
       // reads are cached at the edge for 30 s, so opening the leaderboard rarely touches the Durable Object
