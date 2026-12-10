@@ -314,6 +314,7 @@ is (quieter and duller with distance, more muffled from another floor):
   stairs.
 
 ## Cheat console (src/console.js)
+Only when you run the game yourself (`./run.sh`). The live site has no console, so nobody can cheat there.
 Press <kbd>`</kbd> (the key left of 1) to open it, Esc or ` to close. Up/Down recalls commands, Tab completes.
 
 | Command | What it does |

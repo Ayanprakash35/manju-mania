@@ -1,4 +1,5 @@
 // Cheat / dev console. Backquote (`) opens it; type `help`. Up/Down = history, Tab = complete, Esc = close.
+// Only when you run the game yourself (./run.sh): the live site (a web build, window.__BUILD set) has no console.
 // Commands act through the `api` object main.js passes in.
 
 const LEVELS = [0.76, 4.03, 7.17];
@@ -26,6 +27,7 @@ export class DevConsole {
   constructor(api) {
     this.api = api;
     this.open = false;
+    this.off = !!window.__BUILD;                    // the live site: no console, no cheats
     this.hist = []; this.hi = 0;
     const el = this.el = document.createElement('div');
     el.id = 'devcon'; el.hidden = true;
@@ -49,6 +51,7 @@ export class DevConsole {
   }
 
   toggle(v = !this.open) {
+    if (v && this.off) return;
     if (v === this.open) return;
     this.open = v; this.el.hidden = !v;
     this.api.onToggle(v);

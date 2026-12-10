@@ -82,6 +82,8 @@ const head = [`<script>window.__BUILD = '${build}';</script>`,
   setTimeout(function () { say('Still loading after 40 s. Slow connection? Try reloading (Ctrl+Shift+R / Cmd+Shift+R).'); }, 40000); })();</script>`].join('\n');
 html = html.replace('<head>', `<head>\n${head}`);
 if (!html.includes('__BUILD')) throw new Error('index.html: no <head> for the build version');
+// no console on the live site (src/console.js), so don't tell people about it
+html = html.replace('<br>` opens the console', '');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 
 let bytes = 0, files = 0;
