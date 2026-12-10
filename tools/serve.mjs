@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { Room, HIDE } from '../server/room.js';
+import { Solo } from '../server/solo.js';
 import { addScore, top } from '../server/scores.js';
 import { keyOk, bearerOk, applyReport, roomList, cors } from '../server/gm.js';
 
@@ -58,8 +59,18 @@ function scores(req, res) {
 }
 
 const rooms = new Map();
+const solo = new Solo();                                  // single-player games, for the game master (server/solo.js)
+solo.gmKey = (k) => keyOk(k, ADMIN_KEY);
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
+  if (new URL(req.url, 'http://x').pathname === '/solo') {
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const sock = { send: (s) => ws.send(s), close: () => ws.close() };
+      ws.on('message', (d) => { const t = d.toString(); if (t === 'ping') ws.send('pong'); else solo.message(sock, t); });
+      ws.on('close', () => solo.close(sock));
+    });
+    return;
+  }
   const m = new URL(req.url, 'http://x').pathname.match(/^\/ws\/([A-Za-z2-9]{4,6})$/);
   if (!m) { socket.destroy(); return; }
   const code = m[1].toUpperCase();

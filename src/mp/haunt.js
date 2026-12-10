@@ -1,4 +1,5 @@
-// What a player's game does when the game master sends something (server/room.js → gm {k, ...}). The game master's
+// What a player's game does when the game master sends something (server/room.js or, in single player,
+// server/solo.js via src/mp/solo.js → gm {k, ...}). The game master's
 // page is tools/gm.html; it needs the server's admin key, and nothing in the game opens it or sends these.
 //   scare {n}          one of the director's scares: figure, follower, whisper, knock, doorCreak, doorSlam, lightDies,
 //                      blackout, heartbeatFigure

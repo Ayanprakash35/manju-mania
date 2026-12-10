@@ -2,8 +2,11 @@
 // /ws/<CODE> opens a WebSocket to that room's Durable Object, one per room code, which runs server/room.js;
 // /api/scores is the single-player leaderboard, one Durable Object for everyone (server/scores.js).
 // /api/gm/rooms is the game master's list of live rooms (server/gm.js): admin key only.
+// /solo is the single-player hub (server/solo.js): games connect while you play, and only send anything while the
+// game master is watching.
 import { DurableObject } from 'cloudflare:workers';
 import { Room } from './room.js';
+import { Solo } from './solo.js';
 import { addScore, top } from './scores.js';
 import { keyOk, bearerOk, applyReport, roomList, cors } from './gm.js';
 
@@ -18,6 +21,10 @@ export default {
       if (!CODE.test(code)) return new Response('bad room code', { status: 400 });
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
       return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
+    }
+    if (url.pathname === '/solo') {
+      if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
+      return env.SOLO.get(env.SOLO.idFromName('hub')).fetch(req);
     }
     if (url.pathname === '/api/scores') {
       if (req.method !== 'GET') return env.SCORES.get(env.SCORES.idFromName('global')).fetch(req);
@@ -75,6 +82,36 @@ export class RoomDO extends DurableObject {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     room.open(this.sock(server));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  webSocketMessage(ws, msg) { if (typeof msg === 'string') this.load().message(this.sock(ws), msg); }
+  webSocketClose(ws) { this.load().close(this.sock(ws)); try { ws.close(); } catch { /* already closed */ } }
+  webSocketError(ws) { this.load().close(this.sock(ws)); }
+}
+
+// The single-player hub (server/solo.js), hibernating like a room: a keep-alive 'ping' never wakes it.
+export class SoloDO extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env); this.hub = null; this.socks = new WeakMap();
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+  sock(ws) {
+    let s = this.socks.get(ws);
+    if (!s) { s = { ws, send: (m) => ws.send(m), close: () => ws.close() }; this.socks.set(ws, s); }
+    return s;
+  }
+  load() {
+    if (this.hub) return this.hub;
+    const hub = this.hub = new Solo();
+    hub.restore(this.ctx.getWebSockets().map((ws) => [this.sock(ws), ws.deserializeAttachment()]));
+    hub.gmKey = (k) => keyOk(k, this.env.ADMIN_KEY);
+    hub.onDirty = () => { for (const [s, saved] of hub.persist()) try { s.ws.serializeAttachment(saved); } catch { /* closed */ } };
+    return hub;
+  }
+  async fetch() {
+    this.load();
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
     return new Response(null, { status: 101, webSocket: client });
   }
   webSocketMessage(ws, msg) { if (typeof msg === 'string') this.load().message(this.sock(ws), msg); }

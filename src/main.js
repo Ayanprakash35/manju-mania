@@ -27,6 +27,7 @@ import { DeathScreen } from './deathscreen.js';
 import { Multiplayer } from './mp/multiplayer.js';
 import { HideSeek } from './mp/hideseek.js';
 import { Haunt } from './mp/haunt.js';
+import { SoloLink } from './mp/solo.js';
 import { Run, showBoard } from './run.js';
 import { getName, askName } from './profile.js';
 
@@ -619,8 +620,11 @@ window.__mp = mp;                                        // for testing from the
 const hs = new HideSeek({ mp, scene, camera, audio, story, retro, chars: () => ({ manju, mutty, zoya }), nav: () => nav, getCollider: () => collider, feet: feetPos, setTorch: (v) => { torchOn = v; } });
 window.__hs = hs;
 // the game master's tricks (src/mp/haunt.js), sent from tools/gm.html with the server's admin key; nothing here opens it
-const haunt = new Haunt({ mp, story, director, audio, voices, listener, feet: feetPos, chars: () => ({ manju }), playing: () => state === 'play' && mp.inMatch,
+const haunt = new Haunt({ mp, story, director, audio, voices, listener, feet: feetPos, chars: () => ({ manju }), playing: () => state === 'play',
   setLights: (m) => { const prev = cheat.lights; cheat.lights = m; return prev; } });
+// single player, for the game master: a quiet connection while you play that only sends anything while it's watching
+const solo = new SoloLink({ camera, feet: feetPos, onGm: (m) => haunt.on(m),
+  npcs: () => [['manju', manju], ['mutty', mutty], ['zoya', zoya]].filter(([, n]) => n.state !== 'off' && n.pos).map(([k, n]) => ({ k, v: true, p: [Math.round(n.pos.x * 10) / 10, Math.round(n.pos.y * 10) / 10, Math.round(n.pos.z * 10) / 10] })) });
 // doors: yours open for everyone in the room, theirs for you
 function toggleDoor(d) {
   if (!roomDoors.toggle(d, player.position)) { audio.rattle(); return; }
@@ -812,6 +816,7 @@ let stepSide = 0, runK = 0, airVy = 0, landDip = 0, landV = 0, lagX = 0, lagY = 
 const bobRight = new THREE.Vector3(), bobEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 function frame() {
   const rawDt = Math.min(clock.getDelta(), 0.05);
+  solo.update(rawDt, ['play', 'pause', 'caught'].includes(state) && !mp.match);   // single player: seen by the game master (src/mp/solo.js)
   const dt = rawDt * cheat.timeScale;                 // you
   const wdt = cheat.frozen ? 0 : dt;                  // the world
   if (collider) {

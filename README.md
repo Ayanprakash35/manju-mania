@@ -71,7 +71,9 @@ Both / Infected) and ready / start. When the host starts, everyone clicks in.
   after someone, puts a line in their dialogue box or a fake objective on screen, or kicks them. Nothing in the game
   links to it and it isn't on the live site: run `./run.sh` and open http://localhost:8080/tools/gm.html. It needs the
   server's admin key: set it once with `npx wrangler secret put ADMIN_KEY` (12+ characters; no key = switched off).
-  On this computer the key is `local-gm-key`. Single player can't be seen (it only talks to the server at the end).
+  On this computer the key is `local-gm-key`. **Watch single player** shows everyone playing on their own (each in
+  their own game) and takes the same tricks: a single-player game keeps one quiet connection open while you play
+  (server/solo.js, src/mp/solo.js) and only sends where it is while the game master is watching.
 
 ## The story (src/story.js)
 **New game:** a short context card (room 15, 9:52 PM, laptop submission closed at 9:30), then the cutscene: you're

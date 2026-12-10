@@ -19,6 +19,10 @@ name = "SCORES"
 class_name = "BoardDO"
 
 [[durable_objects.bindings]]
+name = "SOLO"                 # single-player games, for the game master (server/solo.js)
+class_name = "SoloDO"
+
+[[durable_objects.bindings]]
 name = "REGISTRY"             # the game master's room list (server/gm.js); needs the ADMIN_KEY secret to read
 class_name = "RegistryDO"
 
@@ -33,3 +37,7 @@ new_sqlite_classes = ["BoardDO"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["RegistryDO"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["SoloDO"]

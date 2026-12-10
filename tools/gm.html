@@ -65,7 +65,9 @@
   <section>
     <h2>ROOMS <span id="count" class="dim"></span></h2>
     <div id="rooms"><div class="empty">connect to see rooms</div></div>
-    <p class="dim" style="font-size:12px">single player isn't listed: it doesn't talk to the server until the leaderboard.</p>
+    <h2 style="margin-top:18px">SINGLE PLAYER <span id="scount" class="dim"></span></h2>
+    <button id="soloBtn">watch single player</button>
+    <p class="dim" style="font-size:12px">everyone playing on their own, each in their own game. their games only send where they are while you watch here.</p>
   </section>
   <section>
     <h2 id="maptitle">MAP</h2>
@@ -105,7 +107,8 @@ const FLOORS = ['ground', '1st', '2nd'];
 const SCARES = [['figure', 'figure in the dark'], ['follower', 'steps following'], ['whisper', 'whisper'], ['knock', 'knocking'], ['doorCreak', 'door creaks open'], ['doorSlam', 'door slams'], ['lightDies', 'light dies'], ['blackout', 'blackout'], ['heartbeatFigure', 'heartbeat + figure']];
 const SOUNDS = [['steps', 'steps behind'], ['heartbeat', 'heartbeat'], ['scream', 'scream'], ['mutty', 'mutty'], ['zoya', 'zoya shouting'], ['cowshit', '"close the door!"']];
 
-const S = { base: '', key: '', rooms: [], ws: null, code: null, room: null, game: null, pos: new Map(), npc: [], target: null, floor: -1, map: null, roomsT: null };
+const S = { base: '', key: '', rooms: [], ws: null, code: null, room: null, game: null, pos: new Map(), npc: [], target: null, floor: -1, map: null, roomsT: null,
+  view: 'room', sws: null, solo: new Map() };     // view 'solo': single-player games (server/solo.js)
 $('#scares').innerHTML = SCARES.map(([n, t]) => `<button data-k="scare" data-n="${n}">${t}</button>`).join('');
 $('#sounds').innerHTML = SOUNDS.map(([n, t]) => `<button data-k="sound" data-n="${n}">${t}</button>`).join('');
 fetch('../public/map.json').then((r) => r.json()).then((m) => { S.map = m; draw(); }).catch(() => {});
@@ -143,6 +146,7 @@ const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 6
 
 // watch a room: an invisible connection that sees everything the players send
 function watch(code) {
+  if (S.sws) unwatchSolo(); S.view = 'room';
   if (S.ws) { S.ws.onclose = null; S.ws.close(); }
   Object.assign(S, { code, room: null, game: null, pos: new Map(), npc: [], target: null });
   renderRooms(); renderPeople();
@@ -167,25 +171,62 @@ function watch(code) {
   // keep it open: a quiet room can sleep, and the server drops silent sockets
   clearInterval(S.pingT); S.pingT = setInterval(() => { if (S.ws?.readyState === 1) S.ws.send('ping'); }, 25000);
 }
+// single player: one invisible connection to the hub; while it's open, every single-player game sends where it is
+$('#soloBtn').onclick = () => (S.sws ? unwatchSolo() : watchSolo());
+function watchSolo() {
+  if (!S.key) return log('connect first', 'err');
+  if (S.ws) { S.ws.onclose = null; S.ws.close(); S.ws = null; } S.code = null; S.room = null; renderRooms();
+  Object.assign(S, { view: 'solo', solo: new Map(), target: null });
+  const ws = S.sws = new WebSocket(`${S.base.replace(/^http/, 'ws')}/solo`);
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'hi', gm: S.key }));
+  ws.onclose = () => { if (S.sws === ws) { S.sws = null; S.view = 'room'; log('stopped watching single player'); renderPeople(); } };
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.t === 'err') return log(m.msg, 'err');
+    if (m.t === 'players') { for (const p of m.list) S.solo.set(p.id, p); log(`watching single player: ${m.list.length} playing`, 'ok'); }
+    if (m.t === 'join') { S.solo.set(m.p.id, { ...S.solo.get(m.p.id), ...m.p }); log(`${m.p.name} started playing`); }
+    if (m.t === 's') { const p = S.solo.get(m.id); if (p) Object.assign(p, { p: m.p, yaw: m.yaw, n: m.n, at: Date.now() }); }
+    if (m.t === 'left') { const p = S.solo.get(m.id); S.solo.delete(m.id); if (p) log(`${p.name} stopped playing`); }
+    if (m.t === 'gmack') log(`${m.k}: ${m.ok ? 'sent' : m.msg}`, m.ok ? 'ok' : 'err');
+    if (m.t !== 's') renderPeople();
+  };
+  clearInterval(S.spingT); S.spingT = setInterval(() => { if (S.sws?.readyState === 1) S.sws.send('ping'); }, 25000);
+  renderPeople();
+}
+function unwatchSolo() { const ws = S.sws; S.sws = null; try { ws?.close(); } catch {} Object.assign(S, { view: 'room', solo: new Map(), target: null }); renderPeople(); }
+// who's on the map right now: the room's players, or the single-player games
+function people() {
+  if (S.view === 'solo') return [...S.solo.values()].sort((a, b) => a.joined - b.joined).map((p) => ({ id: p.id, name: p.name, colour: COLOURS[p.id % 12], q: p.p ? p : null,
+    note: `playing ${ago(p.joined).replace(' ago', '')}` }));
+  const r = S.room;
+  return r ? [...r.players].sort((a, b) => a.slot - b.slot).map((p) => ({ id: p.id, name: p.name, colour: COLOURS[p.slot % 12], host: p.id === r.hostId, q: S.pos.get(p.id), note: role(p.id) })) : [];
+}
+function npcs() {
+  if (S.view === 'solo') return [...S.solo.values()].flatMap((p) => (p.n || []).map((n) => ({ ...n, label: `${n.k} (${p.name})` })));
+  return S.npc.filter((n) => n.v).map((n) => ({ ...n, label: n.k }));
+}
 function role(id) { const g = S.game; if (!g || g.mode !== 'hide') return ''; return g.seekers?.includes(id) ? 'seeker' : g.caught?.includes(id) ? 'caught' : 'hider'; }
 function renderPeople() {
-  const r = S.room;
-  $('#maptitle').textContent = r ? `ROOM ${r.code} · ${r.settings.mode === 'hide' ? 'hide & seek' : 'friends'} · ${S.game ? (S.game.stage || 'playing') : 'lobby'}` : 'MAP';
-  const list = r ? [...r.players].sort((a, b) => a.slot - b.slot) : [];
+  const r = S.room, solo = S.view === 'solo', list = people();
+  $('#maptitle').textContent = solo ? `SINGLE PLAYER · ${list.length} playing` : r ? `ROOM ${r.code} · ${r.settings.mode === 'hide' ? 'hide & seek' : 'friends'} · ${S.game ? (S.game.stage || 'playing') : 'lobby'}` : 'MAP';
+  $('#scount').textContent = solo ? `(${list.length})` : '';
+  $('#soloBtn').textContent = S.sws ? 'stop watching single player' : 'watch single player';
+  $('#soloBtn').classList.toggle('on', !!S.sws);
   if (S.target != null && !list.some((p) => p.id === S.target)) S.target = null;
-  $('#people').innerHTML = list.length ? [`<div class="who ${S.target == null ? 'sel' : ''}" data-id=""><i style="background:#888"></i>everyone</div>`]
-    .concat(list.map((p) => { const q = S.pos.get(p.id); return `<div class="who ${S.target === p.id ? 'sel' : ''}" data-id="${p.id}"><i style="background:${COLOURS[p.slot % 12]}"></i>${esc(p.name)}${p.id === r.hostId ? ' <span class="tag">host</span>' : ''}
-      <span class="r dim">${q ? FLOORS[floorOf(q.p[1])] + ' floor' : 'not in the game yet'}${role(p.id) ? ' · ' + role(p.id) : ''}${q?.gone ? ' · hidden' : ''}</span></div>`; })).join('') : '';
+  $('#people').innerHTML = list.length ? [`<div class="who ${S.target == null ? 'sel' : ''}" data-id=""><i style="background:#888"></i>everyone${solo ? ' playing single player' : ''}</div>`]
+    .concat(list.map((p) => `<div class="who ${S.target === p.id ? 'sel' : ''}" data-id="${p.id}"><i style="background:${p.colour}"></i>${esc(p.name)}${p.host ? ' <span class="tag">host</span>' : ''}
+      <span class="r dim">${p.q ? FLOORS[floorOf(p.q.p[1])] + ' floor' : solo ? 'waiting for position' : 'not in the game yet'}${p.note ? ' · ' + p.note : ''}${p.q?.gone ? ' · hidden' : ''}</span></div>`)).join('')
+    : solo ? '<div class="empty">nobody is playing single player right now</div>' : '';
   for (const el of document.querySelectorAll('.who')) el.onclick = () => { S.target = el.dataset.id ? Number(el.dataset.id) : null; renderPeople(); };
   const t = S.target == null ? null : list.find((p) => p.id === S.target);
-  $('#target').textContent = !r ? 'pick a room' : t ? t.name : 'everyone in the room';
-  $('#kick').disabled = !t;
+  $('#target').textContent = solo ? (t ? t.name : 'everyone playing single player') : !r ? 'pick a room' : t ? t.name : 'everyone in the room';
+  $('#kick').disabled = !t || solo;
   $('#floors').innerHTML = [[-1, 'all floors'], [0, 'ground'], [1, '1st'], [2, '2nd']].map(([f, n]) => `<button data-f="${f}" class="${S.floor === f ? 'on' : ''}">${n}</button>`).join('');
   for (const b of document.querySelectorAll('#floors button')) b.onclick = () => { S.floor = Number(b.dataset.f); renderPeople(); };
 }
 
 // tricks
-const send = (m) => { if (!S.ws || S.ws.readyState !== 1) return log('watch a room first', 'err'); S.ws.send(JSON.stringify({ t: 'gm', to: S.target, ...m })); };
+const send = (m) => { const ws = S.view === 'solo' ? S.sws : S.ws; if (!ws || ws.readyState !== 1) return log('watch a room or single player first', 'err'); ws.send(JSON.stringify({ t: 'gm', to: S.target, ...m })); };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
   send({ k: b.dataset.k, n: b.dataset.n, secs: b.dataset.secs ? Number(b.dataset.secs) : undefined });
@@ -213,11 +254,11 @@ function draw() {
     g.fillStyle = col; g.beginPath(); g.arc(px, pz, 6, 0, 7); g.fill();
     g.font = '13px ui-monospace, Menlo, monospace'; g.fillText(label, px + 9, pz - 8); g.globalAlpha = 1;
   };
-  for (const n of S.npc) if (n.v) { const fl = floorOf(n.p[1]); dot(n.p[0], n.p[2], '#ff2a2a', `${n.k.toUpperCase()}${S.floor < 0 ? ' · ' + FLOORS[fl] : ''}`, S.floor >= 0 && fl !== S.floor); }
-  for (const p of S.room?.players || []) {
-    const q = S.pos.get(p.id); if (!q) continue;
+  for (const n of npcs()) { const fl = floorOf(n.p[1]); dot(n.p[0], n.p[2], '#ff2a2a', `${n.label.toUpperCase()}${S.floor < 0 ? ' · ' + FLOORS[fl] : ''}`, S.floor >= 0 && fl !== S.floor); }
+  for (const p of people()) {
+    const q = p.q; if (!q?.p) continue;
     const fl = floorOf(q.p[1]), sel = S.target === p.id;
-    dot(q.p[0], q.p[2], COLOURS[p.slot % 12], `${p.name}${S.floor < 0 ? ' · ' + FLOORS[fl] : ''}${q.gone ? ' (hidden)' : ''}`, S.floor >= 0 && fl !== S.floor, q.yaw);   // facing (sin yaw, cos yaw)
+    dot(q.p[0], q.p[2], p.colour, `${p.name}${S.floor < 0 ? ' · ' + FLOORS[fl] : ''}${q.gone ? ' (hidden)' : ''}`, S.floor >= 0 && fl !== S.floor, q.yaw);   // facing (sin yaw, cos yaw)
     if (sel) { const [px, pz] = P(q.p[0], q.p[2]); g.strokeStyle = '#f2c14e'; g.lineWidth = 2; g.beginPath(); g.arc(px, pz, 12, 0, 7); g.stroke(); }
   }
 }

@@ -31,12 +31,13 @@
 // Rooms also report a short summary (code, mode, names...) through room.onReport, for the game master's room list.
 // Server → client: welcome, room (lobby snapshot), start, stage, caught, claimed, cup, end, host, left, err, plus the
 // relays above.
+import { GM_KINDS as GM, gmOut } from './gm.js';
+
 export const MODES = { friends: { max: 3 }, hide: { max: 12 } };
 export const HIDE = { pick: 45, hide: 30, seek: 7 * 60, end: 14 };      // seconds per stage (pick is a fallback cap)
 const SLOTS = 12;
 const RELAY = new Set(['s', 'ev', 'to', 'npc', 'ping']);   // relayed as they come; nothing to save
-// what the game master can send (src/mp/haunt.js plays them)
-const GM = new Set(['scare', 'torch', 'lights', 'manju', 'sound', 'say', 'banner', 'kick']);
+
 
 export class Room {
   constructor(code, clock = () => Date.now()) {
@@ -295,13 +296,7 @@ export class Room {
       send(target.sock, { t: 'gm', k: 'kick' }); this.close(target.sock); try { target.sock.close(); } catch {}
       return send(sock, { t: 'gmack', k: m.k, ok: true });
     }
-    // only the fields a trick uses, trimmed
-    const out = { t: 'gm', k: m.k };
-    if (m.n != null) out.n = String(m.n).slice(0, 24);
-    if (m.text != null) out.text = String(m.text).slice(0, 200);
-    if (m.who != null) out.who = String(m.who).slice(0, 24);
-    if (m.sub != null) out.sub = String(m.sub).slice(0, 120);
-    if (m.secs != null) out.secs = Math.max(1, Math.min(60, Number(m.secs) || 10));
+    const out = gmOut(m);        // only the fields a trick uses, trimmed
     if (target) safeSend(target.sock, JSON.stringify(out)); else this.bcast(out);
     send(sock, { t: 'gmack', k: m.k, ok: true });
   }
