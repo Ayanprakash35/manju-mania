@@ -26,6 +26,7 @@ import { Finale } from './finale.js';
 import { DeathScreen } from './deathscreen.js';
 import { Multiplayer } from './mp/multiplayer.js';
 import { HideSeek } from './mp/hideseek.js';
+import { Haunt } from './mp/haunt.js';
 import { Run, showBoard } from './run.js';
 import { getName, askName } from './profile.js';
 
@@ -199,7 +200,7 @@ const menu = new Menu({
   howTo: () => briefing.show('view'),
   multiplayer: () => { if (ready) mp.open(); },
   resume: () => { audio.start(); controls.lock(); },
-  quit: () => { hs.reset(); run.stop(); mp.leave(); story.quit(); finale.reset(); state = 'menu'; menu.open('title'); document.body.classList.add('inmenu'); flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); },
+  quit: () => { hs.reset(); haunt.reset(); run.stop(); mp.leave(); story.quit(); finale.reset(); state = 'menu'; menu.open('title'); document.body.classList.add('inmenu'); flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; health.reset(); },
   setRetro: (v) => retro.setEnabled(v), retro: () => retro.enabled,
   setSound: (v) => audio.setMuted(!v), sound: () => !audio.muted,
   saturation: () => saturation,
@@ -602,7 +603,7 @@ function startOver() {
 }
 const deadProfileEl = document.getElementById('deadprofile');
 document.getElementById('deadbook').addEventListener('click', () => book.open(killedBy || undefined));
-const quitToMenu = (keepRoom) => { hs.reset(); run.stop(); if (keepRoom !== true) mp.leave(); story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
+const quitToMenu = (keepRoom) => { hs.reset(); haunt.reset(); run.stop(); if (keepRoom !== true) mp.leave(); story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
 // ---------------- multiplayer (src/mp/): lobby, rooms, the other players
 const mpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 let mpMode = null;                                       // 'friends' | 'hide' while a match runs
@@ -617,6 +618,9 @@ const mp = new Multiplayer({
 window.__mp = mp;                                        // for testing from the console
 const hs = new HideSeek({ mp, scene, camera, audio, story, retro, chars: () => ({ manju, mutty, zoya }), nav: () => nav, getCollider: () => collider, feet: feetPos, setTorch: (v) => { torchOn = v; } });
 window.__hs = hs;
+// the game master's tricks (src/mp/haunt.js), sent from tools/gm.html with the server's admin key; nothing here opens it
+const haunt = new Haunt({ mp, story, director, audio, voices, listener, feet: feetPos, chars: () => ({ manju }), playing: () => state === 'play' && mp.inMatch,
+  setLights: (m) => { const prev = cheat.lights; cheat.lights = m; return prev; } });
 // doors: yours open for everyone in the room, theirs for you
 function toggleDoor(d) {
   if (!roomDoors.toggle(d, player.position)) { audio.rattle(); return; }
@@ -951,6 +955,7 @@ function frame() {
     retro.setChase(state === 'caught' ? 1 : threat);
     if (threat > 0.15 && director.fig) director.vanish(false);
     if (state === 'play' && wdt > 0 && !devcon?.open && threat < 0.15 && !playerSafe() && !story.busy && !story.hidden && !finale.active && !hs.active) director.update(wdt, { moving, torchOn });   // no scares in room 15 / the intro
+    if (state === 'play') haunt.update(wdt, moving);           // keeps a game master's scare going (src/mp/haunt.js)
     // fog follows you in and out of the building
     if ((pickFrame & 7) === 0) indoorK += ((director.indoors() ? 1 : 0) - indoorK) * 0.25;
     scene.fog.color.lerpColors(FOG_OUT, FOG_IN, indoorK); scene.background.copy(scene.fog.color);

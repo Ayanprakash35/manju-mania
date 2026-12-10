@@ -1,9 +1,11 @@
 // Cloudflare entry point (wrangler.toml). The game's files are served as static assets (dist/, from `npm run build`);
 // /ws/<CODE> opens a WebSocket to that room's Durable Object, one per room code, which runs server/room.js;
 // /api/scores is the single-player leaderboard, one Durable Object for everyone (server/scores.js).
+// /api/gm/rooms is the game master's list of live rooms (server/gm.js): admin key only.
 import { DurableObject } from 'cloudflare:workers';
 import { Room } from './room.js';
 import { addScore, top } from './scores.js';
+import { keyOk, bearerOk, applyReport, roomList, cors } from './gm.js';
 
 const CODE = /^[A-Z2-9]{4,6}$/;
 
@@ -24,6 +26,13 @@ export default {
       let res = await cache.match(key);
       if (!res) { res = await env.SCORES.get(env.SCORES.idFromName('global')).fetch(req); if (res.ok) { res = new Response(res.body, res); res.headers.set('cache-control', 'public, max-age=30'); await cache.put(key, res.clone()); } }
       return res;
+    }
+    if (url.pathname === '/api/gm/rooms') {
+      const h = cors(req.headers.get('origin'));
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+      if (!bearerOk(req, env.ADMIN_KEY)) return new Response('no', { status: 403, headers: h });
+      const res = await env.REGISTRY.get(env.REGISTRY.idFromName('global')).fetch('https://registry/list');
+      return new Response(res.body, { headers: { ...h, 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
     return env.ASSETS.fetch(req);
   },
@@ -49,6 +58,15 @@ export class RoomDO extends DurableObject {
     const room = this.room = new Room(code);
     room.restore(all);
     room.onDirty = () => { for (const [s, saved] of room.persist()) try { s.ws.serializeAttachment(saved); } catch { /* closed */ } };
+    room.gmKey = (k) => keyOk(k, this.env.ADMIN_KEY);
+    // tell the room list what changed, at most every 2 s (each one is a request on the free plan)
+    room.onReport = (r) => {
+      this.report = r; if (this.reportT) return;
+      this.reportT = setTimeout(() => {
+        this.reportT = null;
+        this.env.REGISTRY.get(this.env.REGISTRY.idFromName('global')).fetch('https://registry/report', { method: 'POST', body: JSON.stringify(this.report) }).catch(() => {});
+      }, 2000);
+    };
     return room;
   }
   async fetch(req) {
@@ -62,6 +80,16 @@ export class RoomDO extends DurableObject {
   webSocketMessage(ws, msg) { if (typeof msg === 'string') this.load().message(this.sock(ws), msg); }
   webSocketClose(ws) { this.load().close(this.sock(ws)); try { ws.close(); } catch { /* already closed */ } }
   webSocketError(ws) { this.load().close(this.sock(ws)); }
+}
+
+// The game master's room list: one for everyone, written by the rooms (RoomDO.onReport), read by /api/gm/rooms.
+export class RegistryDO extends DurableObject {
+  async fetch(req) {
+    const rooms = (await this.ctx.storage.get('rooms')) || {};
+    if (req.method === 'POST') { applyReport(rooms, await req.json().catch(() => null)); await this.ctx.storage.put('rooms', rooms); return new Response('ok'); }
+    applyReport(rooms, null);
+    return new Response(JSON.stringify({ rooms: roomList(rooms) }), { headers: { 'content-type': 'application/json' } });
+  }
 }
 
 export class BoardDO extends DurableObject {

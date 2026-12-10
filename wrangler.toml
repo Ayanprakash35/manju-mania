@@ -18,6 +18,10 @@ class_name = "RoomDO"
 name = "SCORES"
 class_name = "BoardDO"
 
+[[durable_objects.bindings]]
+name = "REGISTRY"             # the game master's room list (server/gm.js); needs the ADMIN_KEY secret to read
+class_name = "RegistryDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO"]
@@ -25,3 +29,7 @@ new_sqlite_classes = ["RoomDO"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["BoardDO"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["RegistryDO"]

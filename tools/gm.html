@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Manju Mania · game master</title>
+<!--
+  The game master: see who's playing multiplayer, watch them on the map, and mess with their game.
+  Not part of the game and not on the live site (npm run build only copies src/ and public/). Open it from ./run.sh:
+  http://localhost:8080/tools/gm.html. It needs the server's admin key (live: `npx wrangler secret put ADMIN_KEY`;
+  ./run.sh on this computer: "local-gm-key"). The key stays in this tab only (sessionStorage).
+-->
+<style>
+  :root { --bg: #0b1014; --panel: #121a20; --line: #23313b; --ink: #dfe6e3; --dim: #7c8d96; --acc: #f2c14e; --red: #ff5a4d; --ok: #5ad08a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; letter-spacing: .12em; margin: 0 12px 0 0; color: var(--acc); }
+  select, input, button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--acc); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.on { background: var(--acc); color: #111; border-color: var(--acc); }
+  button.bad { border-color: #5a2a26; color: #ffb0a8; }
+  .dim { color: var(--dim); }
+  main { display: grid; grid-template-columns: 280px 1fr 330px; gap: 12px; padding: 12px 16px; min-height: calc(100vh - 60px); }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+  h2 { font-size: 12px; letter-spacing: .14em; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
+  .room { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; cursor: pointer; }
+  .room:hover, .room.sel { border-color: var(--acc); }
+  .room b { color: var(--acc); letter-spacing: .1em; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; background: #1d2a33; margin-left: 4px; }
+  #mapwrap { position: relative; }
+  canvas { width: 100%; display: block; background: #070b0e; border-radius: 8px; }
+  .floors { display: flex; gap: 6px; margin-bottom: 8px; }
+  .who { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+  .who:hover { border-color: var(--line); }
+  .who.sel { border-color: var(--acc); }
+  .who i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .who .r { margin-left: auto; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+  .row { display: flex; gap: 6px; margin-bottom: 6px; }
+  .row input { flex: 1; min-width: 0; }
+  #log { font-size: 12px; max-height: 160px; overflow: auto; color: var(--dim); }
+  #log div.ok { color: var(--ok); } #log div.err { color: var(--red); }
+  .target { color: var(--acc); }
+  .empty { color: var(--dim); padding: 20px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GAME MASTER</h1>
+  <select id="server">
+    <option value="https://manju-mania.prakashayan35.workers.dev">live · workers.dev</option>
+    <option value="https://manjumania.ayan15.xyz">live · manjumania.ayan15.xyz</option>
+    <option value="">this computer (./run.sh)</option>
+  </select>
+  <input id="key" type="password" placeholder="admin key" autocomplete="off" size="26">
+  <button id="go">connect</button>
+  <span id="status" class="dim"></span>
+</header>
+<main>
+  <section>
+    <h2>ROOMS <span id="count" class="dim"></span></h2>
+    <div id="rooms"><div class="empty">connect to see rooms</div></div>
+    <p class="dim" style="font-size:12px">single player isn't listed: it doesn't talk to the server until the leaderboard.</p>
+  </section>
+  <section>
+    <h2 id="maptitle">MAP</h2>
+    <div class="floors" id="floors"></div>
+    <div id="mapwrap"><canvas id="map" width="1100" height="720"></canvas></div>
+    <div id="people" style="margin-top:10px"></div>
+  </section>
+  <section>
+    <h2>TRICKS → <span id="target" class="target">pick a room</span></h2>
+    <div class="dim" style="margin-bottom:6px">scares</div>
+    <div class="grid" id="scares"></div>
+    <p class="dim" style="font-size:12px;margin:-6px 0 10px">the figure and door ones need room: in room 15 or a dead end they may do nothing.</p>
+    <div class="dim" style="margin-bottom:6px">lights</div>
+    <div class="grid">
+      <button data-k="torch" data-secs="10">torch dies 10 s</button>
+      <button data-k="lights" data-secs="20">corridor lights off 20 s</button>
+    </div>
+    <div class="dim" style="margin-bottom:6px">sounds</div>
+    <div class="grid" id="sounds"></div>
+    <div class="dim" style="margin-bottom:6px">npcs</div>
+    <div class="grid"><button data-k="manju">send Manju to them</button></div>
+    <div class="dim" style="margin-bottom:6px">say something</div>
+    <div class="row"><input id="who" placeholder="from (???)" style="flex:0 0 110px"><input id="say" placeholder="i can see you"></div>
+    <div class="row"><button id="sayBtn">dialogue</button><button id="banBtn">fake objective</button></div>
+    <div class="dim" style="margin:12px 0 6px">room</div>
+    <div class="grid"><button id="kick" class="bad">kick them</button></div>
+    <h2 style="margin-top:14px">LOG</h2>
+    <div id="log"></div>
+  </section>
+</main>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const COLOURS = ['#ff4d4d', '#ffa53a', '#ffe14a', '#7be05a', '#2fd0a8', '#3ab8ff', '#5a6dff', '#b05aff', '#ff5ad2', '#ffffff', '#9a7a5a', '#40e0ff'];
+const floorOf = (y) => (y < 2.4 ? 0 : y < 5.6 ? 1 : 2);
+const FLOORS = ['ground', '1st', '2nd'];
+const SCARES = [['figure', 'figure in the dark'], ['follower', 'steps following'], ['whisper', 'whisper'], ['knock', 'knocking'], ['doorCreak', 'door creaks open'], ['doorSlam', 'door slams'], ['lightDies', 'light dies'], ['blackout', 'blackout'], ['heartbeatFigure', 'heartbeat + figure']];
+const SOUNDS = [['steps', 'steps behind'], ['heartbeat', 'heartbeat'], ['scream', 'scream'], ['mutty', 'mutty'], ['zoya', 'zoya shouting'], ['cowshit', '"close the door!"']];
+
+const S = { base: '', key: '', rooms: [], ws: null, code: null, room: null, game: null, pos: new Map(), npc: [], target: null, floor: -1, map: null, roomsT: null };
+$('#scares').innerHTML = SCARES.map(([n, t]) => `<button data-k="scare" data-n="${n}">${t}</button>`).join('');
+$('#sounds').innerHTML = SOUNDS.map(([n, t]) => `<button data-k="sound" data-n="${n}">${t}</button>`).join('');
+fetch('../public/map.json').then((r) => r.json()).then((m) => { S.map = m; draw(); }).catch(() => {});
+
+// the key lives in this tab only
+try { $('#server').value = sessionStorage.getItem('gm.server') ?? $('#server').value; $('#key').value = sessionStorage.getItem('gm.key') || ''; } catch {}
+const log = (t, cls = '') => { const d = document.createElement('div'); d.className = cls; d.textContent = `${new Date().toLocaleTimeString()}  ${t}`; $('#log').prepend(d); };
+const status = (t) => { $('#status').textContent = t; };
+
+$('#go').onclick = connect;
+$('#key').onkeydown = (e) => { if (e.key === 'Enter') connect(); };
+async function connect() {
+  S.base = $('#server').value || location.origin; S.key = $('#key').value.trim();
+  try { sessionStorage.setItem('gm.server', $('#server').value); sessionStorage.setItem('gm.key', S.key); } catch {}
+  clearInterval(S.roomsT);
+  if (await loadRooms()) S.roomsT = setInterval(loadRooms, 15000);     // every request counts on the free plan
+}
+async function loadRooms() {
+  try {
+    const r = await fetch(`${S.base}/api/gm/rooms`, { headers: { authorization: `Bearer ${S.key}` }, cache: 'no-store' });
+    if (r.status === 403) { status('wrong key (or the server has no ADMIN_KEY set)'); return false; }
+    if (!r.ok) { status(`server said ${r.status}`); return false; }
+    S.rooms = (await r.json()).rooms || []; status(`connected · ${new Date().toLocaleTimeString()}`); renderRooms(); return true;
+  } catch (e) { status('couldn\'t reach the server'); return false; }
+}
+function renderRooms() {
+  $('#count').textContent = S.rooms.length ? `(${S.rooms.length})` : '';
+  $('#rooms').innerHTML = S.rooms.length ? S.rooms.map((r) => `<div class="room ${r.code === S.code ? 'sel' : ''}" data-code="${esc(r.code)}">
+      <b>${esc(r.code)}</b> <span class="tag">${r.mode === 'hide' ? 'hide & seek' : 'friends'}</span><span class="tag">${r.phase === 'game' ? (r.stage || 'playing') : 'lobby'}</span>
+      <div>${r.players.map(esc).join(', ')} <span class="dim">${r.players.length}/${r.max}</span></div>
+      <div class="dim" style="font-size:12px">updated ${ago(r.at)}</div></div>`).join('') : '<div class="empty">nobody in multiplayer right now</div>';
+  for (const el of document.querySelectorAll('.room')) el.onclick = () => watch(el.dataset.code);
+}
+const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`; };
+
+// watch a room: an invisible connection that sees everything the players send
+function watch(code) {
+  if (S.ws) { S.ws.onclose = null; S.ws.close(); }
+  Object.assign(S, { code, room: null, game: null, pos: new Map(), npc: [], target: null });
+  renderRooms(); renderPeople();
+  const ws = S.ws = new WebSocket(`${S.base.replace(/^http/, 'ws')}/ws/${code}`);
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'hi', gm: S.key }));
+  ws.onclose = () => { if (S.ws === ws) { S.ws = null; log(`left ${code}`); $('#maptitle').textContent = 'MAP'; } };
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.t === 'err') { log(m.msg, 'err'); return; }
+    if (m.t === 'welcome') { S.room = m.room; S.game = m.game; log(`watching ${code} (nobody can see you)`, 'ok'); }
+    if (m.t === 'room') S.room = m.room;
+    if (m.t === 'start') S.game = { mode: m.mode, stage: null, seekers: [], caught: [] };
+    if (m.t === 'stage' && S.game) Object.assign(S.game, { stage: m.stage, endsAt: m.endsAt, seekers: m.seekers, caught: m.caught });
+    if (m.t === 'caught' && S.game) Object.assign(S.game, { seekers: m.seekers, caught: m.caught });
+    if (m.t === 'lobby') { S.game = null; S.pos.clear(); S.npc = []; }
+    if (m.t === 's') S.pos.set(m.id, { p: m.p, yaw: m.yaw, gone: m.gone, act: m.act, at: Date.now() });
+    if (m.t === 'left') S.pos.delete(m.id);
+    if (m.t === 'npc') S.npc = m.l || [];
+    if (m.t === 'gmack') log(`${m.k}: ${m.ok ? 'sent' : m.msg}`, m.ok ? 'ok' : 'err');
+    if (['welcome', 'room', 'start', 'stage', 'caught', 'lobby', 'left'].includes(m.t)) renderPeople();
+  };
+  // keep it open: a quiet room can sleep, and the server drops silent sockets
+  clearInterval(S.pingT); S.pingT = setInterval(() => { if (S.ws?.readyState === 1) S.ws.send('ping'); }, 25000);
+}
+function role(id) { const g = S.game; if (!g || g.mode !== 'hide') return ''; return g.seekers?.includes(id) ? 'seeker' : g.caught?.includes(id) ? 'caught' : 'hider'; }
+function renderPeople() {
+  const r = S.room;
+  $('#maptitle').textContent = r ? `ROOM ${r.code} · ${r.settings.mode === 'hide' ? 'hide & seek' : 'friends'} · ${S.game ? (S.game.stage || 'playing') : 'lobby'}` : 'MAP';
+  const list = r ? [...r.players].sort((a, b) => a.slot - b.slot) : [];
+  if (S.target != null && !list.some((p) => p.id === S.target)) S.target = null;
+  $('#people').innerHTML = list.length ? [`<div class="who ${S.target == null ? 'sel' : ''}" data-id=""><i style="background:#888"></i>everyone</div>`]
+    .concat(list.map((p) => { const q = S.pos.get(p.id); return `<div class="who ${S.target === p.id ? 'sel' : ''}" data-id="${p.id}"><i style="background:${COLOURS[p.slot % 12]}"></i>${esc(p.name)}${p.id === r.hostId ? ' <span class="tag">host</span>' : ''}
+      <span class="r dim">${q ? FLOORS[floorOf(q.p[1])] + ' floor' : 'not in the game yet'}${role(p.id) ? ' · ' + role(p.id) : ''}${q?.gone ? ' · hidden' : ''}</span></div>`; })).join('') : '';
+  for (const el of document.querySelectorAll('.who')) el.onclick = () => { S.target = el.dataset.id ? Number(el.dataset.id) : null; renderPeople(); };
+  const t = S.target == null ? null : list.find((p) => p.id === S.target);
+  $('#target').textContent = !r ? 'pick a room' : t ? t.name : 'everyone in the room';
+  $('#kick').disabled = !t;
+  $('#floors').innerHTML = [[-1, 'all floors'], [0, 'ground'], [1, '1st'], [2, '2nd']].map(([f, n]) => `<button data-f="${f}" class="${S.floor === f ? 'on' : ''}">${n}</button>`).join('');
+  for (const b of document.querySelectorAll('#floors button')) b.onclick = () => { S.floor = Number(b.dataset.f); renderPeople(); };
+}
+
+// tricks
+const send = (m) => { if (!S.ws || S.ws.readyState !== 1) return log('watch a room first', 'err'); S.ws.send(JSON.stringify({ t: 'gm', to: S.target, ...m })); };
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-k]'); if (!b) return;
+  send({ k: b.dataset.k, n: b.dataset.n, secs: b.dataset.secs ? Number(b.dataset.secs) : undefined });
+});
+$('#sayBtn').onclick = () => { const text = $('#say').value.trim(); if (text) send({ k: 'say', text, who: $('#who').value.trim() || '???' }); };
+$('#banBtn').onclick = () => { const text = $('#say').value.trim(); if (text) send({ k: 'banner', text }); };
+$('#kick').onclick = () => { const p = S.room?.players.find((q) => q.id === S.target); if (p && confirm(`Kick ${p.name} out of the room?`)) send({ k: 'kick' }); };
+
+// the map: the building plan, the players, the NPCs (hide and seek)
+const cv = $('#map'), g = cv.getContext('2d');
+function draw() {
+  requestAnimationFrame(draw);
+  const W = cv.width, H = cv.height, m = S.map;
+  g.fillStyle = '#070b0e'; g.fillRect(0, 0, W, H);
+  const b = m?.bounds || [-38.3, 32.1, -15, 30.9], pad = 24, s = Math.min((W - 2 * pad) / (b[1] - b[0]), (H - 2 * pad) / (b[3] - b[2]));
+  const ox = (W - (b[1] - b[0]) * s) / 2, oz = (H - (b[3] - b[2]) * s) / 2, P = (x, z) => [ox + (x - b[0]) * s, oz + (z - b[2]) * s];
+  if (m) for (const [x0, x1, z0, z1, kind] of m.rects) {
+    const [a, c] = P(x0, z0), [e, f] = P(x1, z1);
+    g.fillStyle = { corr: '#33434d', room: '#152029', bath: '#1b2c3e', stair: '#1f4a30', void: '#05080a' }[kind] || '#222'; g.fillRect(a, c, e - a, f - c);
+  }
+  const dot = (x, z, col, label, faded, yaw) => {
+    const [px, pz] = P(x, z);
+    g.globalAlpha = faded ? 0.3 : 1;
+    if (yaw != null) { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(px, pz); g.lineTo(px + Math.sin(yaw) * 16, pz + Math.cos(yaw) * 16); g.stroke(); }
+    g.fillStyle = col; g.beginPath(); g.arc(px, pz, 6, 0, 7); g.fill();
+    g.font = '13px ui-monospace, Menlo, monospace'; g.fillText(label, px + 9, pz - 8); g.globalAlpha = 1;
+  };
+  for (const n of S.npc) if (n.v) { const fl = floorOf(n.p[1]); dot(n.p[0], n.p[2], '#ff2a2a', `${n.k.toUpperCase()}${S.floor < 0 ? ' · ' + FLOORS[fl] : ''}`, S.floor >= 0 && fl !== S.floor); }
+  for (const p of S.room?.players || []) {
+    const q = S.pos.get(p.id); if (!q) continue;
+    const fl = floorOf(q.p[1]), sel = S.target === p.id;
+    dot(q.p[0], q.p[2], COLOURS[p.slot % 12], `${p.name}${S.floor < 0 ? ' · ' + FLOORS[fl] : ''}${q.gone ? ' (hidden)' : ''}`, S.floor >= 0 && fl !== S.floor, q.yaw);   // facing (sin yaw, cos yaw)
+    if (sel) { const [px, pz] = P(q.p[0], q.p[2]); g.strokeStyle = '#f2c14e'; g.lineWidth = 2; g.beginPath(); g.arc(px, pz, 12, 0, 7); g.stroke(); }
+  }
+}
+draw(); renderPeople();
+</script>
+</body>
+</html>

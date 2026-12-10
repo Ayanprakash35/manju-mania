@@ -23,12 +23,20 @@
 //   cup {id, in}                      get into / out of a cupboard (one per cupboard)
 //   lobby                             host, after a match: everyone back to the lobby
 //   ping {c}                          → pong {c, s} (server clock, for the match timer)
+//
+// The game master (tools/gm.html, never linked from the game): hi {gm: <admin key>} joins as an invisible watcher
+// (not a player, not counted) if the key matches the server's ADMIN_KEY. It gets everything players get, and sends
+//   gm {to: id | null, k, ...}        a scare / message for one player (or everyone): relayed as gm {k, ...}
+//   gm {to: id, k: 'kick'}            drops that player from the room
+// Rooms also report a short summary (code, mode, names...) through room.onReport, for the game master's room list.
 // Server → client: welcome, room (lobby snapshot), start, stage, caught, claimed, cup, end, host, left, err, plus the
 // relays above.
 export const MODES = { friends: { max: 3 }, hide: { max: 12 } };
 export const HIDE = { pick: 45, hide: 30, seek: 7 * 60, end: 14 };      // seconds per stage (pick is a fallback cap)
 const SLOTS = 12;
 const RELAY = new Set(['s', 'ev', 'to', 'npc', 'ping']);   // relayed as they come; nothing to save
+// what the game master can send (src/mp/haunt.js plays them)
+const GM = new Set(['scare', 'torch', 'lights', 'manju', 'sound', 'say', 'banner', 'kick']);
 
 export class Room {
   constructor(code, clock = () => Date.now()) {
@@ -39,17 +47,20 @@ export class Room {
     this.settings = { mode: 'friends', max: 3 };
     this.phase = 'lobby';              // lobby | game
     this.game = null; this.timer = null;
+    this.ghosts = new Set();           // game-master socks (invisible watchers)
+    this.gmKey = null;                 // (key) => true if it's the admin key; set by the host (worker.js / serve.mjs)
   }
   get empty() { return this.players.size === 0; }
 
   // ------------------------------------------------------------------ connections
   open(sock) { this.socks.set(sock, null); }
   close(sock) {
+    if (this.ghosts.delete(sock)) { this.socks.delete(sock); return; }
     const id = this.socks.get(sock); this.socks.delete(sock);
     if (id == null) return;
     const p = this.players.get(id); this.players.delete(id);
     this.bcast({ t: 'left', id, name: p?.name });
-    if (this.empty) { this.stopTimer(); this.game = null; this.phase = 'lobby'; this.created = false; return; }
+    if (this.empty) { this.stopTimer(); this.game = null; this.phase = 'lobby'; this.created = false; this.report(); this.toGhosts({ t: 'room', room: this.snapshot() }); return; }
     if (this.hostId === id) { this.hostId = [...this.players.keys()][0]; this.bcast({ t: 'host', id: this.hostId }); }
     if (this.game) this.onLeaveInGame(id);
     this.sendRoom(); this.onDirty?.();
@@ -57,8 +68,9 @@ export class Room {
   message(sock, raw) {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string') return;
+    if (this.ghosts.has(sock)) return this.ghostMessage(sock, m);
     const id = this.socks.get(sock);
-    if (id == null) { if (m.t === 'hi') { this.hello(sock, m); this.onDirty?.(); } return; }
+    if (id == null) { if (m.t === 'hi') { if (m.gm != null) this.ghostHello(sock, m); else this.hello(sock, m); this.onDirty?.(); } return; }
     const p = this.players.get(id); if (!p) return;
     const fn = this[`on_${m.t}`]; if (fn) fn.call(this, p, m);
     if (!RELAY.has(m.t)) this.onDirty?.();
@@ -93,11 +105,13 @@ export class Room {
   persist() {
     const g = this.game, meta = { code: this.code, created: this.created, nextId: this.nextId, hostId: this.hostId, settings: this.settings,
       friends: g?.mode === 'friends' ? { seed: g.seed } : null };
-    return [...this.players.values()].map((p) => [p.sock, { meta, p: { id: p.id, name: p.name, slot: p.slot, ready: p.ready, vote: p.vote, joined: p.joined } }]);
+    return [...this.players.values()].map((p) => [p.sock, { meta, p: { id: p.id, name: p.name, slot: p.slot, ready: p.ready, vote: p.vote, joined: p.joined } }])
+      .concat([...this.ghosts].map((g) => [g, { gm: true }]));
   }
   restore(entries) {
     for (const [sock, saved] of entries) {
       this.socks.set(sock, null);
+      if (saved?.gm) { this.ghosts.add(sock); continue; }
       if (!saved?.p) continue;
       const { meta, p } = saved;
       Object.assign(this, { created: meta.created, nextId: Math.max(this.nextId, meta.nextId), hostId: meta.hostId, settings: meta.settings });
@@ -115,7 +129,15 @@ export class Room {
       votes: this.tally(),
     };
   }
-  sendRoom() { this.bcast({ t: 'room', room: this.snapshot() }); }
+  sendRoom() { this.bcast({ t: 'room', room: this.snapshot() }); this.report(); }
+  // a short summary for the game master's room list (nothing else uses it)
+  report() {
+    const g = this.game;
+    this.onReport?.(this.empty ? { code: this.code, gone: true } : {
+      code: this.code, mode: this.settings.mode, max: this.settings.max, phase: this.phase, stage: g?.stage || null,
+      players: [...this.players.values()].map((p) => p.name), host: this.players.get(this.hostId)?.name || null, at: this.now(),
+    });
+  }
   tally() { const v = { npc: 0, players: 0, both: 0, infected: 0 }; for (const p of this.players.values()) if (v[p.vote] != null) v[p.vote]++; return v; }
   on_set(p, m) {
     if (this.phase !== 'lobby') return;
@@ -149,6 +171,7 @@ export class Room {
       this.bcast({ t: 'start', mode: 'friends', seed, roster, hostId: this.hostId });
     }
     for (const q of this.players.values()) q.ready = false;
+    this.report();
   }
   pickSeekerType() {
     const v = this.tally(), top = Math.max(...Object.values(v));
@@ -180,6 +203,7 @@ export class Room {
     const g = this.hiding; if (!g) return;
     g.stage = stage; g.endsAt = this.now() + HIDE[stage] * 1000;
     this.bcast({ t: 'stage', stage, endsAt: g.endsAt, seekers: [...g.seekers], caught: [...g.caught], seekerType: g.seekerType });
+    this.report();
   }
   startTimer() { this.stopTimer(); this.timer = setInterval(() => this.tick(), 500); }
   stopTimer() { if (this.timer) clearInterval(this.timer); this.timer = null; }
@@ -251,8 +275,41 @@ export class Room {
     }
   }
 
+  // ------------------------------------------------------------------ the game master (see the top)
+  ghostHello(sock, m) {
+    if (typeof m.gm !== 'string' || !this.gmKey?.(m.gm)) { send(sock, { t: 'err', code: 'denied', msg: 'Wrong key.' }); try { sock.close(); } catch {} return; }
+    if (!this.created || !this.players.size) { send(sock, { t: 'err', code: 'nosuch', msg: 'No room with that code.' }); try { sock.close(); } catch {} return; }
+    this.ghosts.add(sock);
+    const g = this.game;
+    send(sock, { t: 'welcome', gm: true, code: this.code, time: this.now(), room: this.snapshot(),
+      game: g && { mode: g.mode, stage: g.stage || null, endsAt: g.endsAt || 0, seekerType: g.seekerType || null, seekers: g.seekers ? [...g.seekers] : [], caught: g.caught ? [...g.caught] : [] } });
+    for (const q of this.players.values()) if (q.last) send(sock, { ...q.last, t: 's', id: q.id });
+  }
+  ghostMessage(sock, m) {
+    if (m.t === 'ping') return send(sock, { t: 'pong', c: m.c, s: this.now() });
+    if (m.t !== 'gm' || !GM.has(m.k)) return;
+    const target = m.to == null ? null : this.players.get(m.to);
+    if (m.to != null && !target) return send(sock, { t: 'gmack', k: m.k, ok: false, msg: 'not in the room' });
+    if (m.k === 'kick') {
+      if (!target) return;
+      send(target.sock, { t: 'gm', k: 'kick' }); this.close(target.sock); try { target.sock.close(); } catch {}
+      return send(sock, { t: 'gmack', k: m.k, ok: true });
+    }
+    // only the fields a trick uses, trimmed
+    const out = { t: 'gm', k: m.k };
+    if (m.n != null) out.n = String(m.n).slice(0, 24);
+    if (m.text != null) out.text = String(m.text).slice(0, 200);
+    if (m.who != null) out.who = String(m.who).slice(0, 24);
+    if (m.sub != null) out.sub = String(m.sub).slice(0, 120);
+    if (m.secs != null) out.secs = Math.max(1, Math.min(60, Number(m.secs) || 10));
+    if (target) safeSend(target.sock, JSON.stringify(out)); else this.bcast(out);
+    send(sock, { t: 'gmack', k: m.k, ok: true });
+  }
+  toGhosts(m) { const s = JSON.stringify(m); for (const g of this.ghosts) safeSend(g, s); }
+
   // ------------------------------------------------------------------ send
-  bcast(m, except = null) { const s = JSON.stringify(m); for (const p of this.players.values()) if (p !== except) safeSend(p.sock, s); }
+  // players (except one), and any game master watching
+  bcast(m, except = null) { const s = JSON.stringify(m); for (const p of this.players.values()) if (p !== except) safeSend(p.sock, s); for (const g of this.ghosts) safeSend(g, s); }
 }
 function send(sock, m) { safeSend(sock, JSON.stringify(m)); }
 function safeSend(sock, s) { try { sock.send(s); } catch { /* closed */ } }

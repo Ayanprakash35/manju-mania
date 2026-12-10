@@ -66,6 +66,12 @@ Both / Infected) and ready / start. When the host starts, everyone clicks in.
   workers.dev address is for networks whose filter blocks new .xyz domains). Deploy: `npx wrangler login` once, then
   `npm run deploy` (builds dist/ and deploys). Deploy from a clean checkout of a commit, so work in progress and untracked
   models / photos never go online.
+- **Game master** (only you): `tools/gm.html` lists the live multiplayer rooms, shows everyone on the map and sends
+  scares (a figure, steps following, door slams, blackouts), kills a player's torch or the corridor lights, sends Manju
+  after someone, puts a line in their dialogue box or a fake objective on screen, or kicks them. Nothing in the game
+  links to it and it isn't on the live site: run `./run.sh` and open http://localhost:8080/tools/gm.html. It needs the
+  server's admin key: set it once with `npx wrangler secret put ADMIN_KEY` (12+ characters; no key = switched off).
+  On this computer the key is `local-gm-key`. Single player can't be seen (it only talks to the server at the end).
 
 ## The story (src/story.js)
 **New game:** a short context card (room 15, 9:52 PM, laptop submission closed at 9:30), then the cutscene: you're
