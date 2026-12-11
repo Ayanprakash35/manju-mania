@@ -466,3 +466,22 @@ body.hs-invis canvas { filter: saturate(.3) hue-rotate(200deg); }
 #chat[data-hint]::after { content: attr(data-hint); display: block; margin-top: 4px; font-size: 11px; color: rgba(230,235,232,.35); }
 #chat.ping[data-hint]::after { content: "admin replied · T to read"; color: #f2c14e; }
 body.inmenu #chat:not(.lobby) { display: none; }
+
+/* ---------------------------------------------------------------- tips (src/tips.js): loading screens, after a catch */
+#tipcard { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 14vh; opacity: 0; transition: opacity .4s; cursor: pointer; }
+#tipcard[hidden] { display: none; }
+#tipcard.on { opacity: 1; } #tipcard.out { opacity: 0; pointer-events: none; }
+#tipcard .in { max-width: 640px; padding: 0 28px; text-align: center; font-family: var(--pix); color: var(--bone); }
+#tipcard .k { font: 22px/1 var(--pix); letter-spacing: 4px; color: var(--amber); margin-bottom: 12px; }
+#tipcard .k .n { color: var(--dim); letter-spacing: 1px; margin-left: 6px; font-size: 18px; }
+#tipcard p { font: 30px/1.25 var(--pix); margin: 0 0 22px; text-shadow: 0 2px 0 #000; }
+#tipcard .more { font: 17px/1 var(--pix); color: var(--dim); letter-spacing: 1px; }
+#tipcard .bar { height: 2px; margin: 18px auto 0; width: 220px; background: rgba(239, 233, 220, .12); }
+#tipcard .bar i { display: block; height: 100%; width: 0; background: var(--amber); }
+.tipline { max-width: 560px; margin: 18px auto 0; font: 19px/1.25 var(--pix); color: var(--dim); text-align: center; letter-spacing: .3px; }
+.tipline .k { color: var(--amber); letter-spacing: 3px; margin-right: 6px; }
+.tipline.fresh { animation: tipIn .5s ease-out; }
+@keyframes tipIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+#loading[hidden] ~ .tipline { display: none; }
+#ctx > .tipline { position: fixed; left: 50%; bottom: 5vh; transform: translateX(-50%); width: min(560px, 90vw); margin: 0; z-index: 1; }
+#ctx > .tipline.fresh { animation: none; }

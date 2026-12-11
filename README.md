@@ -20,6 +20,12 @@ First-person horror game (work in progress) set in a hostel building, built from
   ticket works once. Entries taken off by hand are in `REMOVED` in server/scores.js; with the admin key,
   `DELETE /api/scores {"name": "…"}` takes one off too.
 
+## Tips (src/tips.js)
+27 one-line tips, shown like a game's loading screens: under the title's loading line, on the warden's notice at the
+start, on multiplayer's "click to play", and on a black card after **Try again** (3 s; any key or click carries on,
+← → flip through). Every tip comes round once before any repeats (the order is kept between visits), and a tip about
+whoever just got you (or about Friends, in a Friends match) goes first.
+
 ## Chat (src/chat.js, server/chat.js)
 - **Multiplayer:** a chat box bottom left, always there in the room lobby; in a match press **T**, Enter sends, Esc
   closes. Everyone in the room sees it. **Tab** switches to **to admin**: only the admin sees that one.
@@ -72,8 +78,13 @@ Both / Infected) and ready / start. When the host starts, everyone clicks in.
   dark) with swinging limbs, crouch, a torch that lights the corridor (the three nearest), lying under a bed, and an
   on-screen name tag in their colour (red for a seeker), hidden past 12 m or behind walls. The real player models (12
   GLBs from the character pipeline) will replace the placeholder through the same small body interface.
-- **Not done yet:** the shared story for Friends (synced NPCs, items, switches, lives); for now everyone plays their
-  own story side by side and sees each other.
+- **Friends** (`src/mp/coop.js`): one story for the room. The items are scattered from the match seed (the same
+  rooms for everyone); an item or light switch one player gets counts for everyone (a note says who), and the last
+  switch starts everyone's finale. The host's game runs Manju, Mutty and Zoya for everyone and each goes after the
+  closest player who can be hunted (room 15 and a shut cubicle still hide you; paused players and anyone in a cutscene
+  aren't hunted); when one gets someone else, the host's game tells theirs. A thrown music player or food and a
+  switch's clunk reach the host's NPCs too. Lives are your own; at zero you're straight back in with all three. The
+  finale plays in each game on its own.
 - **Live:** https://manjumania.ayan15.xyz and https://manju-mania.prakashayan35.workers.dev (the same Worker; the
   workers.dev address is for networks whose filter blocks new .xyz domains). Deploy: `npx wrangler login` once, then
   `npm run deploy` (builds dist/ and deploys). Deploy from a clean checkout of a commit, so work in progress and untracked

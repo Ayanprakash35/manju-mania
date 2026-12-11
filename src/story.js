@@ -157,6 +157,18 @@ export class Story {
       this.switches.push({ fl, g, plate, led, tog, fs, on: false, pos: g.position.clone(), name: k === 'N' || k === 'S' ? `${k === 'N' ? 'north' : 'south'} corridor (${u0 < 0 ? 'west' : 'east'} end)` : `${k === 'W' ? 'west' : 'east'} corridor` });
     }
   }
+  // a switch clicks on: yours (by undefined) or a friend's (by: their name; null: caught up after your intro)
+  flipSwitch(sw, by) {
+    this.setSwitch(sw, true); this.audio.rattle?.(); this.audio.pop?.();
+    this.toast(`lights on  ${this.switches.filter((x) => x.on).length}/${this.switches.length}`, by ? `${by}: ${sw.name}` : `${sw.name}, every floor`);
+    if (by === undefined) {
+      this.noise = 16;                                               // the clunk carries
+      this.alarm(sw.pos, 18 + 10 * this.lit);                         // and they come to see who turned the lights on
+      this.onSwitch?.(this.switches.indexOf(sw));
+    }
+    if (this.switches.every((x) => x.on) && this.phase === 'lights') { this.phase = 'finale'; this.hold = null; this.finale?.startChase(); }
+    this.render();
+  }
   setSwitch(s, on) {
     s.on = on; for (const f of s.fs) { f.on = on; f.dead = false; }
     s.led.material.color.set(on ? 0x2aff4a : 0xff2a1a);
@@ -440,9 +452,10 @@ export class Story {
     const col = this.getCollider(); if (!col) return;
     const rc = new THREE.Raycaster(); rc.firstHitOnly = true;
     const rooms = this.roomDoors.list.filter((d) => d.r.kind === 'room' && d.r.into && !d.r.locked && d.side < 0 && !(Math.abs(d.r.x - 25.3) < 0.1 && Math.abs(d.r.z - 17.77) < 0.2 && d.r.y < 1));
-    const floors = [0, 1, 2, Math.floor(Math.random() * 3)].sort(() => Math.random() - 0.5);
+    const R = this.rand || Math.random;                   // friends: seeded from the match, the same rooms for everyone
+    const floors = [0, 1, 2, Math.floor(R() * 3)].sort(() => R() - 0.5);
     ITEMS.forEach((it, i) => {
-      const fl = floors[i], pool = rooms.filter((d) => floorOf(d.r.y + 0.1) === fl).sort(() => Math.random() - 0.5);
+      const fl = floors[i], pool = rooms.filter((d) => floorOf(d.r.y + 0.1) === fl).sort(() => R() - 0.5);
       for (const d of pool) {
         const r = d.r, nx = r.axis === 'z' ? r.into : 0, nz = r.axis === 'x' ? r.into : 0, ax = r.axis === 'x' ? 1 : 0, az = r.axis === 'z' ? 1 : 0;
         let ok = null;
@@ -454,7 +467,7 @@ export class Story {
         }
         if (!ok) continue;
         const m = this.items[it.id];
-        m.mesh.position.set(ok.x, ok.y + 0.012, ok.z); m.mesh.rotation.set(0, Math.random() * 6.28, 0); m.mesh.scale.setScalar(1.9);   // a bit bigger on the floor: findable
+        m.mesh.position.set(ok.x, ok.y + 0.012, ok.z); m.mesh.rotation.set(0, R() * 6.28, 0); m.mesh.scale.setScalar(1.9);   // a bit bigger on the floor: findable
         m.mesh.visible = !m.taken; m.sprite.visible = !m.taken; m.sprite.position.set(ok.x, ok.y + 0.18, ok.z);
         m.spot = { fl, room: d }; m.fuzz = null;
         break;
@@ -571,13 +584,14 @@ export class Story {
   }
   release() { /* switches don't need E held down */ }
 
-  collect(id) {
+  collect(id, by) {                                   // by: who found it in friends mode (src/mp/coop.js); undefined: you
     const it = this.items[id]; if (!it || it.taken) return;
     it.taken = true; it.mesh.visible = false; it.sprite.visible = false;
     this.have[id] = true;
     if (this.sel < 0) this.sel = SLOTS.findIndex((s) => s.id === id);
     const def = ITEMS.find((i) => i.id === id);
-    this.card(def);
+    if (by === undefined) { this.card(def); this.onCollect?.(id); }
+    else this.toast(`${by ? `${by} found` : 'already found:'} the ${def.name.toLowerCase()}`, 'it\'s yours too now  ' + def.icon);
     this.audio.pickup?.() ?? this.audio.tick?.();
     if (this.found === 1 && this.phase === 'items') setTimeout(() => this.banner('ONE BACK', 'three to go', 'cowshit (room 15) knows more now.  and manju mutters where he dumped things, if you get close without him seeing you.'), 5600);
     if (ITEMS.every((i) => this.have[i.id]) && this.phase === 'items') {
@@ -732,18 +746,14 @@ export class Story {
     if (this.lookT <= 0) { this.lookT = 0.12; this.lookAt = this.look(); }
     // holding a switch
     this.noise = 0;
+    if (this.hold?.sw.on) this.hold = null;                            // a friend got there first
     if (this.hold) {
       if (!this.atSwitch(this.hold.sw)) { this.hold = null; this.toast('stopped', 'stay at the switch until it clicks'); }
       else {
         this.hold.t += dt; this.noise = 7;                              // fiddling with it makes noise
         if (this.hold.t >= this.holdNeed()) {
           const sw = this.hold.sw; this.hold = null;
-          this.setSwitch(sw, true); this.audio.rattle?.(); this.audio.pop?.();
-          this.toast(`lights on  ${this.switches.filter((x) => x.on).length}/${this.switches.length}`, `${sw.name}, every floor`);
-          this.noise = 16;                                               // the clunk carries
-          this.alarm(sw.pos, 18 + 10 * this.lit);                         // and they come to see who turned the lights on
-          if (this.switches.every((x) => x.on)) { this.phase = 'finale'; this.hold = null; this.finale?.startChase(); }
-          this.render();
+          this.flipSwitch(sw);
         }
       }
     }

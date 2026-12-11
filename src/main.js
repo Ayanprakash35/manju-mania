@@ -27,6 +27,8 @@ import { Finale } from './finale.js';
 import { DeathScreen } from './deathscreen.js';
 import { Multiplayer } from './mp/multiplayer.js';
 import { HideSeek } from './mp/hideseek.js';
+import { Coop } from './mp/coop.js';
+import { Tips } from './tips.js';
 import { Haunt } from './mp/haunt.js';
 import { SoloLink } from './mp/solo.js';
 import { Chat } from './chat.js';
@@ -291,7 +293,7 @@ let charGrace = 8, charSpawnT = 0;      // delay before Mutty/Zoya arrive on the
 const doors = [];   // the model's entrance doors (auto-open): { pivot, open, dir, centre }
 const roomDoors = new Doors(scene);   // every generated doorway (E to open/close)
 const director = new Director({ scene, camera, player, getCollider: () => collider, roomDoors, flickers, audio });
-const manju = new Manju({ scene, camera, getCollider: () => collider, roomDoors, audio, flickers, onCatch: () => (hs.active ? hs.npcCaught('manju') : caught()) });
+const manju = new Manju({ scene, camera, getCollider: () => collider, roomDoors, audio, flickers, onCatch: () => (hs.active ? hs.npcCaught('manju') : coop.remoteHit('manju') || caught()) });
 const voices = new Voices(audio);
 const listener = () => ({ pos: camera.position, dir: camera.getWorldDirection(new THREE.Vector3()), feetY: feetPos().y });
 // CowShit Komynini: harmless, on the right-hand bed in room 15, scrolling reels; yells at you to close the door
@@ -307,7 +309,7 @@ const story = new Story({
 });
 const mutty = new Mutty({
   scene, camera, getCollider: () => collider, roomDoors, audio, flickers,
-  onBite: () => { voices.play('mutty_2', { getPos: () => mutty.pos }, { listener: listener(), gain: 1.5, ref: 4 }); if (hs.active) return hs.npcCaught('mutty'); return damagePlayer(1, 'mutty'); },
+  onBite: () => { voices.play('mutty_2', { getPos: () => mutty.pos }, { listener: listener(), gain: 1.5, ref: 4 }); if (hs.active) return hs.npcCaught('mutty'); if (coop.remoteHit('mutty')) return true; return damagePlayer(1, 'mutty'); },
   getManju: () => manju,
   onInform: (feet) => reportToManju(feet, true),
 });
@@ -569,7 +571,7 @@ function caughtUpdate(dt) {
   if (t0 < 0.18 && caughtT >= 0.18) { audio.scream(); menu.burst(900); lungeT = caughtT; }
   if (lungeT >= 0 && !deadShown && caughtT - lungeT >= 1.0) {
     deadShown = true;
-    const over = lives <= 0;
+    const over = lives <= 0 && !coop.active;                  // friends: the room keeps going, you get your lives back
     deadEl.classList.toggle('over', over);
     deadEl.querySelector('h1').textContent = over ? 'EXPELLED' : 'CONFISCATED';
     deadLineEl.textContent = over ? 'No chances left. Your stuff stays confiscated.' : pickConfiscatedLine();
@@ -584,12 +586,13 @@ function caughtUpdate(dt) {
   }
 }
 function tryAgain() {
-  if (lives <= 0) { startOver(); return; }
+  if (lives <= 0) { if (!coop.active) { startOver(); return; } lives = LIVES; renderLives(); }
   catchLight.intensity = 0;
   deadEl.hidden = true; document.body.classList.remove('inmenu');
   respawn(); stamina = 1; exhausted = false; torchOn = true;
   health.reset(); hurtEl.classList.remove('on'); lowBeatT = 0;
   if (finale.retry() === 'arena') { state = 'play'; controls.lock(); return; }   // the courtyard: this round again
+  tips.show({ tag: coop.active && Math.random() < 0.4 ? 'friends' : killedBy });   // back in room 15 (safe) behind a tip card
   story.retry();
   manju.spawnFar(feetPos()); manju.alert = 0; manju.state = 'off'; manjuGrace = 12; director.reset();
   mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0;
@@ -606,7 +609,7 @@ function startOver() {
 }
 const deadProfileEl = document.getElementById('deadprofile');
 document.getElementById('deadbook').addEventListener('click', () => book.open(killedBy || undefined));
-const quitToMenu = (keepRoom) => { hs.reset(); haunt.reset(); run.stop(); if (keepRoom !== true) mp.leave(); story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
+const quitToMenu = (keepRoom) => { hs.reset(); coop.reset(); haunt.reset(); run.stop(); if (keepRoom !== true) mp.leave(); story.quit(); finale.reset(); deadEl.hidden = true; catchLight.intensity = 0; manju.state = 'off'; manju.alert = 0; manju.speedBoost = 1; manjuReinforceT = 0; state = 'menu'; flying = false; inStudentRoom = false; director.reset(); audio.setHum(0); health.reset(); hurtEl.classList.remove('on'); mutty.reset(); zoya.reset(); charGrace = 8; charSpawnT = 0; menu.open('title'); document.body.classList.add('inmenu'); };
 // ---------------- multiplayer (src/mp/): lobby, rooms, the other players
 const mpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 let mpMode = null;                                       // 'friends' | 'hide' while a match runs
@@ -621,6 +624,8 @@ const mp = new Multiplayer({
 window.__mp = mp;                                        // for testing from the console
 const hs = new HideSeek({ mp, scene, camera, audio, story, retro, chars: () => ({ manju, mutty, zoya }), nav: () => nav, getCollider: () => collider, feet: feetPos, setTorch: (v) => { torchOn = v; } });
 window.__hs = hs;
+// friends: one story for the room, the host's NPCs for everyone (src/mp/coop.js)
+const coop = new Coop({ mp, story, finale, chars: () => ({ manju, mutty, zoya }), caught: (by) => caught(by), damage: (n, by) => damagePlayer(n, by) });
 // the game master's tricks (src/mp/haunt.js), sent from tools/gm.html with the server's admin key; nothing here opens it
 const haunt = new Haunt({ mp, story, director, audio, voices, listener, feet: feetPos, chars: () => ({ manju }), playing: () => state === 'play',
   setLights: (m) => { const prev = cheat.lights; cheat.lights = m; return prev; } });
@@ -644,7 +649,13 @@ mp.net.on('ev', (m) => {
 });
 const run = new Run(); window.__run = run;
 // hide and seek: no story; everyone starts in the main courtyard and the NPCs stay away until the rules say so
+// friends: the host runs Manju, Mutty and Zoya against whoever is closest; everyone else copies the host's
+function coopNpcs(dt, me) {
+  if (!coop.host) { coop.applyNpcs(dt); return; }
+  coop.run(dt, [[manju, (c) => manju.update(dt, c)], [mutty, (c) => mutty.update(dt, c)], [zoya, (c) => zoya.update(dt, c)]], me);
+}
 function mpBegin() {
+  if (mpMode === 'friends') { coop.begin(mp.match); return; }
   if (mpMode !== 'hide') return;
   story.introT?.forEach(clearTimeout); story.endCutscene?.(true); story.contextEl && (story.contextEl.hidden = true); story.finishIntro?.(); story.dlgHide?.();
   manju.state = 'off'; manjuGrace = 1e9; mutty.reset(); zoya.reset(); charGrace = 1e9;
@@ -659,6 +670,11 @@ const doorsLoaded = roomDoors.load('./public/doors.json').catch((e) => console.w
 
 // the building: gzipped and cached on the live site (src/loadglb.js), with how far along it is on the title screen
 const loadingEl = document.getElementById('loading');
+// tips (src/tips.js): under the loading line, on the warden's notice, on multiplayer's "click to play", after a catch
+const tips = new Tips();
+tips.line(loadingEl.parentElement);
+{ const sc = story.showContext.bind(story); story.showContext = (...a) => { const r = sc(...a); tips.line(story.contextEl, mpMode === 'friends' ? 'friends' : null); return r; }; }
+{ const rs = mp.lobby.renderStarting.bind(mp.lobby); mp.lobby.renderStarting = () => { rs(); tips.line(mp.lobby.el.querySelector('.box.starting'), mp.match?.mode === 'friends' ? 'friends' : null); }; }
 const buildingFail = (err) => { loadingEl.textContent = 'Failed to load building: ' + (err?.message || err); };
 fetchGlb('./public/building.glb', (f) => { if (f < 1) loadingEl.textContent = `Loading building…  ${Math.round(f * 100)}%`; else loadingEl.textContent = 'Building the building…'; })
   .then((buf) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(buf, './public/', async (gltf) => {
@@ -918,7 +934,7 @@ function frame() {
       if ((state === 'play' || state === 'pause') && wdt > 0) { camera.getWorldDirection(camDir); hs.npcs(wdt, { feet: feetPos(), eyePos: camera.position, camDir, torchOn, torchI: torch.intensity, noise, crouch: crouching }); }
     } else if (state === 'play' && wdt > 0 && !devcon?.open) {
       const fin = finale.active;                              // the finale drives everyone itself (src/finale.js)
-      if (!fin && manju.state === 'off' && manju.ready && nav?.ready && manju.enabled) { manjuGrace -= wdt; if (manjuGrace <= 0) manju.spawnFar(feetPos()); }
+      if (!fin && !(coop.shared && !coop.host) && manju.state === 'off' && manju.ready && nav?.ready && manju.enabled) { manjuGrace -= wdt; if (manjuGrace <= 0) manju.spawnFar(feetPos()); }
       camera.getWorldDirection(camDir);
       const safe = playerSafe();
       story.update(wdt, { feet: feetPos(), safe });
@@ -928,7 +944,7 @@ function frame() {
       const ctx = { feet: feetPos(), eyePos: camera.position, camDir, torchOn, torchI: torch.intensity, noise: safe ? 0 : Math.max(noise, story.noise), crouch: crouching, hidden: hiddenNow, inRoom: inStudentRoom || safe, safe, lit: story.lit };
       if (manjuReinforceT > 0 && safe) { manjuReinforceT = 0; manju.speedBoost = 1; }   // nobody tells him where you are in room 15
       // ducking into room 15 ends it: he gives up and his wandering keeps well away from the room while you're in there
-      if (safe && !wasSafe && !fin) manju.giveUp(ROOM15_C);
+      if (safe && !wasSafe && !fin && !coop.shared) manju.giveUp(ROOM15_C);
       if (!safe && wasSafe) manju.avoid = null;
       wasSafe = safe;
       if (manjuReinforceT > 0) {
@@ -938,15 +954,18 @@ function frame() {
         if (manjuReinforceT <= 0) manju.speedBoost = 1;
       }
       if (fin) finale.update(wdt, ctx); else finale.updateGuide(ctx);
-      if (!fin || finale.phase === 'chase') manju.update(wdt, ctx);
-      if (state === 'play' && !fin) mutty.update(wdt, ctx);
-      if (state === 'play' && !fin) zoya.update(wdt, ctx);
+      if (coop.shared) coopNpcs(wdt, story.busy ? null : ctx);          // friends: the host's game runs them for everyone
+      else {
+        if (!fin || finale.phase === 'chase') manju.update(wdt, ctx);
+        if (state === 'play' && !fin) mutty.update(wdt, ctx);
+        if (state === 'play' && !fin) zoya.update(wdt, ctx);
+      }
       if (state === 'play' && !fin) voiceTick(wdt, ctx);
       if (state === 'play') komynini.update(wdt, { inRoom: safe, doorOpen: !story.busy && !!room15Door && room15Door.open > 0.15, listener: listener() });
       // bring the two floor-bound characters in after the grace period
       charSpawnT -= wdt;
       if (charGrace > 0) charGrace -= wdt;
-      if (charGrace <= 0 && charSpawnT <= 0 && !fin) {
+      if (charGrace <= 0 && charSpawnT <= 0 && !fin && !(coop.shared && !coop.host)) {
         charSpawnT = 1;
         if (mutty.state === 'off' && mutty.ready && mutty.nav?.ready) mutty.spawnFar(ctx.feet);
         if (zoya.state === 'off' && zoya.ready && zoya.nav?.ready) zoya.spawnFar(ctx.feet);
@@ -955,13 +974,15 @@ function frame() {
     if (mp.inMatch) {                                     // multiplayer: send where you are, move everyone else (src/mp/)
       mpEuler.setFromQuaternion(camera.quaternion); const f = feetPos(), r2 = (v) => Math.round(v * 100) / 100;
       const local = { p: [r2(f.x), r2(f.y), r2(f.z)], yaw: r2(mpEuler.y + Math.PI), pi: r2(-mpEuler.x), sp: r2(state === 'play' && !hs.frozen ? speed : 0), cr: crouching ? 1 : 0, air: !onGround, tr: torchOn && !!torch.intensity, act: state === 'caught' ? 'caught' : '' };
-      hs.decorate(local); mp.update(rawDt, local);
+      if (coop.active) { local.safe = playerSafe() ? 1 : 0; local.hid = story.hidden ? 1 : 0; local.nz = story.noise || 0; local.busy = story.busy || finale.active || state !== 'play' ? 1 : 0; }
+      hs.decorate(local); mp.update(rawDt, local); coop.sendNpcs();
       hs.update(rawDt, { feet: f });                   // may move the camera (almirah, under a bed, spectating)
     }
     // single player: the run timer (only time spent playing counts; the console or a cheat makes the run unranked)
     run.tick(rawDt, state === 'play', !!(devcon?.open || flying || cheat.god || cheat.frozen || cheat.speed !== 1 || cheat.timeScale !== 1));
     if (finale.phase === 'sleep') run.finish(LIVES - lives);
     if (state === 'caught') caughtUpdate(rawDt);
+    if (coop.shared && (state === 'pause' || state === 'caught') && !hs.active) coopNpcs(rawDt, null);   // friends: they don't wait for you
     const threat = (state === 'play' || state === 'caught') ? Math.max(manju.alert, mutty.alert) : 0;
     const prox = state === 'play' ? Math.max(manju.prox, mutty.prox) : 0;
     audio.setThreat(state === 'play' || (state === 'caught' && !deadShown) ? threat : 0, state === 'play' ? prox : 0);
