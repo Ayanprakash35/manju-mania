@@ -79,7 +79,7 @@ const head = [`<script>window.__BUILD = '${build}';</script>`,
   `<script>(function () { var shown = false; function say(t) { var l = document.getElementById('loading'); if (!l || window.__ready || shown) return; shown = true; l.style.animation = 'none'; l.style.color = '#ff8a7a'; l.textContent = t; }
   addEventListener('error', function (e) { if (e.message) say('Something broke while loading: ' + e.message + '. Try reloading (Ctrl+Shift+R / Cmd+Shift+R).'); });
   addEventListener('unhandledrejection', function (e) { var n = e.reason && e.reason.name; if (n === 'NotAllowedError' || n === 'AbortError') return; say('Something broke while loading: ' + ((e.reason && e.reason.message) || e.reason) + '. Try reloading.'); });
-  setTimeout(function () { var l = document.getElementById('loading'); if (l && !window.__ready && !/%/.test(l.textContent)) say('Still loading after 60 s. Try reloading (Ctrl+Shift+R / Cmd+Shift+R).'); }, 60000);   // (a % still counting: it's just slow, the loader retries a stalled download itself) })();</script>`].join('\n');
+  setTimeout(function () { var l = document.getElementById('loading'); if (l && !window.__ready && !/%/.test(l.textContent)) say('Still loading after 60 s. Try reloading (Ctrl+Shift+R / Cmd+Shift+R).'); }, 60000); })();</script>`].join('\n');
 html = html.replace('<head>', `<head>\n${head}`);
 if (!html.includes('__BUILD')) throw new Error('index.html: no <head> for the build version');
 // no console on the live site (src/console.js), so don't tell people about it
