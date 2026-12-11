@@ -676,7 +676,7 @@ tips.line(loadingEl.parentElement);
 { const sc = story.showContext.bind(story); story.showContext = (...a) => { const r = sc(...a); tips.line(story.contextEl, mpMode === 'friends' ? 'friends' : null); return r; }; }
 { const rs = mp.lobby.renderStarting.bind(mp.lobby); mp.lobby.renderStarting = () => { rs(); tips.line(mp.lobby.el.querySelector('.box.starting'), mp.match?.mode === 'friends' ? 'friends' : null); }; }
 const buildingFail = (err) => { loadingEl.textContent = 'Failed to load building: ' + (err?.message || err); };
-fetchGlb('./public/building.glb', (f) => { if (f < 1) loadingEl.textContent = `Loading building…  ${Math.round(f * 100)}%`; else loadingEl.textContent = 'Building the building…'; })
+fetchGlb('./public/building.glb', (f, note) => { if (f < 1) loadingEl.textContent = `Loading building…  ${Math.round(f * 100)}%${note ? `  (${note})` : ''}`; else loadingEl.textContent = 'Building the building…'; })
   .then((buf) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(buf, './public/', async (gltf) => {
   const root = gltf.scene;
   scene.add(root);
